@@ -1,5 +1,7 @@
 import { useCallback, useState } from 'react';
 
+import { escapeCsv } from '@/lib/csv';
+
 import { fetchEmployees } from './actions';
 import type { EmployeeStatus } from '@/types/employee';
 
@@ -10,15 +12,6 @@ interface CsvExportParams {
 }
 
 const BOM = '﻿';
-
-function escapeCsv(value: string | null | undefined): string {
-  if (value == null) return '';
-  const str = String(value);
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
 
 const statusLabels: Record<string, string> = {
   active: '在籍',

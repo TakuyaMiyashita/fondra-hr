@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
 
+# 既定のトークン権限はリポジトリ設定で read だが、設定が変わっても
+# 広がらないようここでも固定する。書き込みを要するジョブは無い。
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -61,6 +66,26 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+  # 本番で動く依存に、既知の脆弱性（high 以上）が無いか。
+  #
+  # **必須チェックにはしない。** 脆弱性はコードを変えなくても公表されるため、
+  # 必須にすると無関係な PR がその日から通らなくなる。赤くなったら
+  # `pnpm audit --prod` で中身を見て、別の PR で上げる。
+  dependency-audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Audit production dependencies
+        run: pnpm audit --prod --audit-level high
 
   # 実 DB / 実ブラウザを要する検査。Supabase を起動してから回す。
   integration:

@@ -282,7 +282,7 @@ function stripJsComments(text) {
 // 監査 F-15 系。next.config.ts の headers() で付けているセキュリティヘッダーと
 // `poweredByHeader: false` は、設定を整理したときに黙って消えても
 // lint / typecheck / ビルドのどれも落ちない。消えるとクリックジャッキング対策
-// （X-Frame-Options）や MIME スニッフィング対策（X-Content-Type-Options）が
+// （Content-Security-Policy / X-Frame-Options）や MIME スニッフィング対策（X-Content-Type-Options）が
 // 無言で外れるので、ここで存在を確かめる。
 // コメント中の語に反応しないよう、コメントを落としてから見る。
 // ---------------------------------------------------------------------------
@@ -292,7 +292,7 @@ if (!existsSync(nextConfigPath)) {
   report('security-headers', NEXT_CONFIG, 'ファイルが無い（セキュリティヘッダーを確認できない）');
 } else {
   const configSrc = stripJsComments(read(nextConfigPath));
-  for (const header of ['X-Frame-Options', 'X-Content-Type-Options']) {
+  for (const header of ['Content-Security-Policy', 'X-Frame-Options', 'X-Content-Type-Options']) {
     if (!new RegExp(`key:\\s*['"]${header}['"]`).test(configSrc)) {
       report('security-headers', NEXT_CONFIG, `${header} ヘッダーが定義されていない`);
     }

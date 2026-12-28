@@ -8,7 +8,7 @@
 状態を変える操作を GET で受けているため、第三者サイトのリンクや `<img>`、
 トップレベル遷移から利用者を強制的にログアウトさせられる
 （Supabase SSR の cookie は SameSite=Lax で、トップレベルの GET には付く）。
-セキュリティ監査で指摘された（`security-audit-report.md` F-10、重要度: 低）。
+セキュリティ監査で指摘された（F-10、重要度: 低。PR #85）。
 
 利用者が自分で押すログアウト（ヘッダーのメニュー）は POST の Server Action
 （`src/app/(auth)/actions.ts` の `signOut()`）で、このルートは使っていない。

@@ -9,13 +9,17 @@ erDiagram
     organizations ||--o{ departments : has
     organizations ||--o{ employees : has
     organizations ||--o{ skills : has
+    organizations ||--o{ employee_skills : has
     organizations ||--o{ one_on_ones : has
     organizations ||--o{ evaluation_cycles : has
+    organizations ||--o{ evaluations : has
     organizations ||--o{ audit_logs : has
     auth_users ||--o{ memberships : belongs_to
+    auth_users |o--o{ employees : linked_to
+    auth_users |o--o{ audit_logs : actor
 
-    departments ||--o{ departments : parent
-    departments ||--o{ employees : belongs_to
+    departments |o--o{ departments : parent
+    departments |o--o{ employees : belongs_to
     employees ||--o{ employee_skills : has
     skills ||--o{ employee_skills : has
     employees ||--o{ one_on_ones : as_employee
@@ -153,6 +157,9 @@ erDiagram
 
 ## ユニーク制約
 
+複数カラムにまたがるもの。単一カラムのユニーク制約（`organizations.slug` /
+`invitations.token`）は図の `UK` で示した。
+
 | テーブル          | カラム                                          | 用途                                         |
 | ----------------- | ----------------------------------------------- | -------------------------------------------- |
 | `memberships`     | `(user_id, org_id)`                             | ユーザーは1組織に1メンバーシップ             |
@@ -160,6 +167,11 @@ erDiagram
 | `skills`          | `(org_id, name)`                                | 組織内でスキル名は一意                       |
 | `employee_skills` | `(employee_id, skill_id)`                       | 1人1スキルにつき1レコード                    |
 | `evaluations`     | `(org_id, cycle_id, employee_id, evaluator_id)` | 同一サイクルで同じ被評価者×評価者の評価は1件 |
+
+**「存在を確かめてから書く」処理は、DB の一意制約とセットにすること。**
+確認と書き込みの間に別のリクエストが入ると、アプリ側のチェックだけでは
+重複を防げない。Service Layer は一意制約違反（`23505`）を拾って、
+事前チェックと同じ文言に変換する（`src/services/db-errors.ts`）。
 
 ## 従業員の削除は外部キーで止める
 
@@ -172,16 +184,12 @@ erDiagram
 | `employee_skills.employee_id`                | `cascade`  | その従業員自身の属性でしかなく、他人の記録は損なわれない |
 
 cascade のままだと、**従業員を1人消すだけでその人が評価者として書いた他人の評価と、
-面談者として実施した部下の 1on1 まで黙って消える**（実測で65件）。
+面談者として実施した部下の 1on1 まで黙って消える**。ローカルのデモデータでは、
+1人の削除で計65件（本人が受けた評価・1on1 の7件を含む）が消えた。
 Service Layer の `deleteEmployee` も件数を数えて拒否するが、Service Layer を
 通らない経路のために DB 側でも止める（[ADR 0016](../adr/0016-employee-delete-is-blocked-anonymize-instead.md)）。
 
 削除できない従業員の個人情報は `anonymizeEmployee` で落とす。
-
-**「存在を確かめてから書く」処理は、DB の一意制約とセットにすること。**
-確認と書き込みの間に別のリクエストが入ると、アプリ側のチェックだけでは
-重複を防げない。Service Layer は一意制約違反（`23505`）を拾って、
-事前チェックと同じ文言に変換する（`src/services/db-errors.ts`）。
 
 ## ビュー
 
@@ -189,10 +197,10 @@ Service Layer の `deleteEmployee` も件数を数えて拒否するが、Servic
 
 `security_invoker = true` で RLS がビュー経由でも適用される。
 
-4軸スコア（各0-25点、合計0-100点）:
+対象は `status = 'active'` の従業員。4軸スコア（各0-25点、合計0-100点）:
 
 - **在籍期間**: 短いほど高リスク
-- **1on1頻度**: 直近3ヶ月の回数が少ないほど高リスク
+- **1on1頻度**: 直近90日の回数が少ないほど高リスク
 - **mood推移**: 直近3回の平均が低いほど高リスク
 - **スキル変化**: 直近の更新が古いほど高リスク
 

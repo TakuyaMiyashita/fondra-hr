@@ -2,6 +2,11 @@
 
 Vercel（アプリ）+ Supabase Cloud（DB / Auth / Storage）構成でのデプロイ手順。
 
+> **いま動いている環境は無い。** 公開デモは終了しており、検証環境の Vercel プロジェクトは一時停止し、
+> GitHub との連携も解除してある。Supabase 側も無料枠の自動停止で止まっている
+> （[ADR 0021](./adr/0021-public-demo-is-retired.md)）。
+> 以下は、もう一度環境を作るときの手順。「検証環境では」という説明も、これから作る環境を指す。
+
 ## この手順が対象とする環境
 
 **構築するのは検証環境ひとつだけで、本番環境は用意しない。**
@@ -9,7 +14,7 @@ Vercel（アプリ）+ Supabase Cloud（DB / Auth / Storage）構成でのデプ
 得るものが無いため。検証環境は以下の位置づけで扱う。
 
 - 実データは入れない。壊れたら作り直してよい
-- デモデータは自由に投入・削除してよい（`purge_organization()` で完全に消せる）
+- デモデータは自由に投入・削除してよい（組織のデータは `purge_organization()` で監査ログごと消せる）
 - 本番相当のドメインやカスタムドメインは設定しない
 
 そのうえで、**本番として運用するなら何を変えるべきか**は各手順に併記する。
@@ -33,19 +38,26 @@ Vercel（アプリ）+ Supabase Cloud（DB / Auth / Storage）構成でのデプ
 
 作成後、以下を控えておく。
 
-| 値            | 取得場所                                            |
-| ------------- | --------------------------------------------------- |
-| Project URL   | Settings → API → Project URL                        |
-| anon key      | Settings → API → Project API keys → `anon` `public` |
-| DB パスワード | プロジェクト作成時に設定したもの                    |
-| Project Ref   | Settings → General → Reference ID                   |
+| 値               | 取得場所                          |
+| ---------------- | --------------------------------- |
+| Project URL      | 画面上部の Connect                |
+| anon key         | Settings → API Keys               |
+| service_role key | Settings → API Keys               |
+| DB パスワード    | プロジェクト作成時に設定したもの  |
+| Project Ref      | Settings → General → Reference ID |
+
+新しいプロジェクトに `anon` / `service_role` のキーが無いときは、代わりに
+publishable key（`sb_publishable_…`）を anon key、secret key（`sb_secret_…`）を
+service_role key として使う。古い2つのキーは2027年初めに非推奨になる
+（[Supabase: API keys](https://supabase.com/docs/guides/api/api-keys)）。
+このリポジトリを新しいキーで動かしたことはまだ無い。
 
 CLI からも作成できる。パスワードを端末の履歴やログに残したくない場合はこの形が扱いやすい。
 
 ```bash
-# organization_id は `npx supabase orgs list` で確認
+# <org-id> は `npx supabase orgs list` で確認
 PW=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)
-npx supabase projects create fondra-hr \
+npx supabase projects create fondra-hr-staging \
   --org-id <org-id> --region ap-northeast-1 --db-password "$PW"
 ```
 
@@ -69,16 +81,23 @@ npx supabase login
 npx supabase link --project-ref <project-ref>
 
 # マイグレーションを適用
-npx supabase db push
+npx supabase db push --remote
 ```
+
+> **`--remote` を省かないこと。** Supabase CLI は v3 から、`db push` の既定の対象が
+> ローカルの DB になった。省くと、ローカルの Supabase が動いていれば成功と表示され、
+> リモートは空のまま残る。リモートを変えるコマンドは確認を求め、既定は No なので、
+> Enter だけでは中止になる
+> （[移行ガイド](https://supabase.com/docs/guides/local-development/cli/migrating-to-v3)）。
+> v2 に `--remote` は無く、代わりに `--linked` を付ける。
 
 > ブラウザを開けない環境では、[personal access token](https://supabase.com/dashboard/account/tokens)
 > を発行して `SUPABASE_ACCESS_TOKEN` に設定すれば `login` を省略できる。
 > 発行したトークンは全プロジェクトを操作できるため、共有端末やログに残さないこと。
 
-> 新規プロジェクトなど、リモートに `schema_migrations` の履歴が無い状態では
-> `npx supabase db push --include-all` を使う（履歴より古いマイグレーションも
-> 適用対象に含める）。
+> リモートに適用済みの最後のものより日付が古く、まだ適用していないマイグレーションがあると、
+> `db push` はエラーで止まる。それも適用するときは `npx supabase db push --include-all --remote` を使う。
+> 新規プロジェクトは適用済みの履歴が無いので、付けなくてよい。
 
 > **注意**: `supabase db push` が適用するのは `supabase/migrations/` のみ。
 > `supabase/seed.sql` は適用されない（デモデータはリモートに入らない）。これは意図した挙動。
@@ -100,9 +119,10 @@ enabled = true
 uri = "pg-functions://postgres/public/custom_access_token_hook"
 ```
 
-このフックが有効でないと JWT に `app_metadata.org_id` が入らず、
-`current_org_id()` が NULL を返し、**全 RLS ポリシーが一致せずデータが一切見えなくなる**。
-「ログインはできるがどの画面も空」という症状になったら、まずここを疑う。
+このフックが有効でないと、JWT に `app_metadata.org_id` が入らない。
+組織を読めない `getAuthContext()`（`src/lib/auth.ts`）は `/login` へ戻し、認証済みと見た
+`src/proxy.ts` は `/dashboard` へ送り返すため、**リダイレクトがループして画面に入れなくなる**。
+ログイン直後にこの症状が出たら、まずここを疑う。
 
 ダッシュボードから設定する場合は Authentication → Hooks → Customize Access Token (JWT) Claims で
 `public.custom_access_token_hook` を指定する。
@@ -113,7 +133,11 @@ uri = "pg-functions://postgres/public/custom_access_token_hook"
 
 ```toml
 site_url = "http://127.0.0.1:3000"
-additional_redirect_urls = ["https://127.0.0.1:3000"]
+additional_redirect_urls = [
+  "https://127.0.0.1:3000",
+  "http://127.0.0.1:3000/**",
+  "http://localhost:3000/**",
+]
 ```
 
 `supabase config push` はこれを**そのままリモートへ書き込む**。つまりフックを
@@ -125,11 +149,15 @@ additional_redirect_urls = ["https://127.0.0.1:3000"]
 
 1. `npx supabase config push`（フックを有効にする）
 2. **その後で** Authentication → URL Configuration を開き、
-   Site URL をデプロイ先のドメイン（例 `https://fondra-hr.vercel.app`）に設定し直す
-3. Redirect URLs にも同じドメインを追加する
+   Site URL をデプロイ先のドメイン（例 `https://<プロジェクト名>.vercel.app`）に設定し直す
+3. Redirect URLs に `https://<デプロイ先>/**` を追加する（戻り先の `/auth/callback` を含めるため）
 
-**この順序は `config push` を実行するたびに必要になる。** 手順2を省くと、
-次回の push で Site URL が静かに localhost へ戻る。
+初回はドメインが「4. Vercel へのデプロイ」で決まるので、2 と 3 はデプロイ後に行う。
+Vercel の `NEXT_PUBLIC_APP_URL` もこのドメインに直し、再デプロイする
+（`NEXT_PUBLIC_` の値はビルド時に埋め込まれる）。
+
+**2 と 3 は `config push` を実行するたびに必要になる。** 省くと Site URL は localhost のままになり、
+エラーも出ない。
 
 検証環境では実害は小さい（パスワードリセットのメールリンクが localhost を指す程度）。
 ただし**本番として運用する場合はここが致命傷になる**。パスワードリセットが機能せず、
@@ -145,23 +173,22 @@ additional_redirect_urls = ["https://127.0.0.1:3000"]
 
 Vercel で GitHub リポジトリをインポートし、以下の環境変数を設定する。
 
-| 変数                            | 値                                                 | 必須 |
-| ------------------------------- | -------------------------------------------------- | ---- |
-| `NEXT_PUBLIC_SUPABASE_URL`      | Supabase の Project URL                            | 必須 |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon key                                           | 必須 |
-| `SUPABASE_SERVICE_ROLE_KEY`     | service_role key                                   | 必須 |
-| `DATABASE_URL`                  | 下記参照                                           | 必須 |
-| `NEXT_PUBLIC_APP_URL`           | デプロイ先URL（例 `https://fondra-hr.vercel.app`） | 必須 |
-| `ANTHROPIC_API_KEY`             | Anthropic の API キー                              | 任意 |
-| `DEMO_READONLY_ORG_ID`          | デモ組織の UUID（下記参照）                        | 任意 |
+| 変数                            | 値                                                        | 必須 |
+| ------------------------------- | --------------------------------------------------------- | ---- |
+| `NEXT_PUBLIC_SUPABASE_URL`      | Supabase の Project URL                                   | 必須 |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon key                                                  | 必須 |
+| `SUPABASE_SERVICE_ROLE_KEY`     | service_role key                                          | 必須 |
+| `DATABASE_URL`                  | 下記参照                                                  | 必須 |
+| `NEXT_PUBLIC_APP_URL`           | デプロイ先URL（例 `https://<プロジェクト名>.vercel.app`） | 必須 |
+| `ANTHROPIC_API_KEY`             | Anthropic の API キー                                     | 任意 |
+| `DEMO_READONLY_ORG_ID`          | デモ組織の UUID（下記参照）                               | 任意 |
 
 `ANTHROPIC_API_KEY` を設定しない場合、AI アシスタントはデモモードの固定応答を返す
 （`src/app/api/chat/route.ts`）。機能自体は壊れない。
 
 ### DEMO_READONLY_ORG_ID — 公開デモを荒らされないようにする
 
-**公開デモは終了している**（[ADR 0021](./adr/0021-public-demo-is-retired.md)）。以下は再び
-公開する場合の設定。
+デモデータを入れた環境を、再び公開する場合の設定。
 
 `seed.sql` には owner を含む4ロールの資格情報が書かれており、リポジトリは公開されている。
 seed を入れた環境を公開すると、何もしなければ**誰でも
@@ -182,7 +209,7 @@ ID は固定なので、変数を差し替える必要はない。
 
 **Storage（アバター）は環境変数ではなく `organizations.is_demo` で止める。**
 Storage はブラウザから直接叩けて Service Layer を通らないため、ポリシーが
-DB の列を見る（`20260829000001`）。このマイグレーションと `seed.sql` が
+DB の列を見る（`supabase/migrations/20260829000001_avatar_policies_use_memberships.sql`）。このマイグレーションと `seed.sql` が
 上の UUID の組織に `is_demo = true` を立てる。別の組織をデモにする場合は、
 環境変数と `is_demo` の両方を揃えること。
 
@@ -190,19 +217,26 @@ DB の列を見る（`20260829000001`）。このマイグレーションと `se
 
 `supabase db push` はマイグレーションだけを適用し、`supabase/seed.sql` は流さない。
 デモ組織（と4つのデモアカウント）を検証環境に入れるには、seed を手で流す。
+README がローカル用に案内している4アカウントは、これを流して初めて検証環境に存在する。
+
+**インターネットから届く環境に、seed をそのまま入れないこと。** パスワードが公開リポジトリに
+載っている。公開するなら、先に `seed.sql` のパスワードを書き換える（書き換えた版はコミットしない。
+[ADR 0021](./adr/0021-public-demo-is-retired.md)）。
 
 **接続先は Session pooler（ポート 5432）を使う。**
-Settings → Database → Connection string → **Session pooler** から取得する。
+プロジェクト画面上部の Connect → **Session pooler** から取得する。
 
 ```
-postgresql://postgres.<project-ref>:<db-password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+postgresql://postgres.<project-ref>:<db-password>@aws-<n>-<region>.pooler.supabase.com:5432/postgres
 ```
+
+`<n>` はリージョンからは決まらないので、ホスト名は Connect に表示されたものを使う。
 
 ユーザー名が `postgres` ではなく **`postgres.<project-ref>`** になる点に注意。
 プーラーはこのドット以降でテナントを振り分ける。
 
 ```bash
-psql "postgresql://postgres.<project-ref>:<db-password>@aws-0-<region>.pooler.supabase.com:5432/postgres" \
+psql "postgresql://postgres.<project-ref>:<db-password>@aws-<n>-<region>.pooler.supabase.com:5432/postgres" \
   -v ON_ERROR_STOP=1 -f supabase/seed.sql
 ```
 
@@ -243,8 +277,8 @@ seed は冒頭で `purge_organization()` を呼び、`%@fondra.example.com` の�
 > ローカルに `psql` が無い場合は、起動中の Supabase コンテナのものを使える。
 >
 > ```bash
-> docker exec -i -e PGPASSWORD='<db-password>' supabase_db_<project-id> \
->   psql -h aws-0-<region>.pooler.supabase.com -p 5432 \
+> docker exec -i -e PGPASSWORD='<db-password>' supabase_db_fondra-hr \
+>   psql -h aws-<n>-<region>.pooler.supabase.com -p 5432 \
 >        -U postgres.<project-ref> -d postgres \
 >        -v ON_ERROR_STOP=1 -f - < supabase/seed.sql
 > ```
@@ -253,14 +287,14 @@ seed は冒頭で `purge_organization()` を呼び、`%@fondra.example.com` の�
 
 検証環境では既定のままでよいが、実ユーザーを受け入れるなら以下は見直しが要る。
 
-| 設定                              | 検証環境         | 本番で必要な変更                                     |
-| --------------------------------- | ---------------- | ---------------------------------------------------- |
-| `auth.email.enable_confirmations` | `false`（既定）  | `true`。無効の間は他人のメールアドレスでも登録できる |
-| `site_url`                        | localhost のまま | 独自ドメイン。上記のとおり必須                       |
-| `auth.rate_limit`                 | 緩め             | サインイン・OTP の上限を絞る                         |
-| DB バックアップ                   | 不要             | 有料プランの PITR を検討                             |
-| `minimum_password_length`         | `8`              | 不要（アプリの Zod と同じ 8 に揃えてある）           |
-| `secure_password_change`          | `true`           | 不要（パスワード変更に再認証を求める）               |
+| 設定                              | 検証環境             | 本番で必要な変更                                     |
+| --------------------------------- | -------------------- | ---------------------------------------------------- |
+| `auth.email.enable_confirmations` | `false`（既定）      | `true`。無効の間は他人のメールアドレスでも登録できる |
+| `site_url`                        | デプロイ先のドメイン | 独自ドメイン                                         |
+| `auth.rate_limit`                 | CLI の既定値のまま   | サインイン・OTP の上限を絞る                         |
+| DB バックアップ                   | 不要                 | 有料プランの PITR を検討                             |
+| `minimum_password_length`         | `8`                  | 不要（アプリの Zod と同じ 8 に揃えてある）           |
+| `secure_password_change`          | `true`               | 不要（パスワード変更に再認証を求める）               |
 
 `enable_confirmations` は `supabase/config.toml` の `[auth.email]` にあり、
 ローカル開発の利便性のため `false` にしてある。`config push` するとこの値が
@@ -294,8 +328,8 @@ e2e のため `false` である必要があり、push すると `site_url` と
 許可リストに無い `redirect_to` は **エラーにならず site_url に差し替えられる**。
 その結果リンクが `/` に飛び、`/auth/callback` を通らないため保留中の
 組織作成・招待受諾（`completePendingSignUp`）が消化されず、
-**「確認済みだが組織が無い」ユーザー**が生まれる。有効化前にこの状態を
-作らないための前提条件になる。
+**「確認済みだが組織が無い」ユーザー**が生まれる。これを防ぐため、
+許可リストの確認は有効化より先に済ませる。
 
 確認方法（ローカル / 該当プロジェクトの URL とキーに読み替える）:
 
@@ -368,10 +402,10 @@ Vercel はサーバーレス実行のため、リクエストごとにインス�
 直接接続（ポート 5432）を使うと接続数を使い切るため、
 **Transaction Pooler（ポート 6543）** の接続文字列を使う。
 
-Supabase の Settings → Database → Connection string → Transaction pooler から取得する。
+Supabase のプロジェクト画面上部の Connect → **Transaction pooler** から取得する。
 
 ```
-postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres
+postgresql://postgres.<project-ref>:<password>@aws-<n>-<region>.pooler.supabase.com:6543/postgres
 ```
 
 `src/db/index.ts` は `prepare: false` を指定済みで、これはトランザクションプーラー利用時に必須
@@ -410,7 +444,7 @@ Actions タブの Health Check → Run workflow からでも同じことがで�
 検証環境は7日使われないと自動で一時停止するため、常時監視すると
 「今日も眠っている」という通知が鳴り続けるだけになる。
 
-#### 監視先 URL の設定
+#### 確認先 URL の設定
 
 リポジトリの Settings → Secrets and variables → Actions → Variables に
 `HEALTH_CHECK_URL` を追加する（オリジンまで。`/api/health` はワークフローが付ける）。
@@ -428,12 +462,13 @@ HEALTH_CHECK_URL=https://<デプロイ先>
 ステータスコードだけでなく本文（`"status":"ok"` と `"database":"ok"`）まで
 見ているため、以下を区別できる。
 
-| 症状                   | 意味                                                                      |
-| ---------------------- | ------------------------------------------------------------------------- |
-| `503` + `"error"`      | DB に到達できていない（`DATABASE_URL`、または**プロジェクトの一時停止**） |
-| `307` で `/login` へ   | `/api/health` が公開パスから外れた                                        |
-| `200` だが HTML が返る | 確認先が別プロジェクト・停止済みデプロイ                                  |
-| 接続できない           | デプロイ・DNS ごと落ちている（`http=000`）                                |
+| 症状                           | 意味                                                                                |
+| ------------------------------ | ----------------------------------------------------------------------------------- |
+| `503` + `"error"`              | DB に到達できていない（`DATABASE_URL`、または **Supabase プロジェクトの一時停止**） |
+| `503` で本文が上の JSON でない | Vercel プロジェクトの一時停止（`DEPLOYMENT_PAUSED`）                                |
+| `307` で `/login` へ           | `/api/health` が公開パスから外れた                                                  |
+| `200` だが HTML が返る         | 確認先が別プロジェクト                                                              |
+| 接続できない                   | デプロイ・DNS ごと落ちている（`http=000`）                                          |
 
 ### 検証環境が一時停止したら
 
@@ -442,16 +477,16 @@ Supabase の無料枠は**7日間使われないとプロジェクトを自動�
 アプリ（Vercel）は生きていて DB だけが落ちている状態なので、`/login` は開くが
 ログインできず、`supabase db push` も通らない。
 
-**復帰は Supabase のダッシュボードから手で行う。** CLI に復帰用のコマンドは無い
-（`supabase projects` は list / create / delete のみ）。
+**復帰は Supabase のダッシュボードから手で行う。** `supabase projects` に
+復帰用のサブコマンドは無い。
 
 ```bash
-# 現在の状態を確認する。status が INACTIVE なら一時停止している
-npx supabase projects list
+# 現在の状態を確認する。status が INACTIVE なら一時停止している（表の出力に status は無い）
+npx supabase projects list -o json
 ```
 
-> **監視を動かしても一時停止は防げない。** 死活確認は停止までの7日間、
-> 止まらず DB に `select 1` を投げ続けていたが、それでも一時停止した。
+> **監視を動かしても一時停止は防げない。** 以前は死活確認を定期実行しており、
+> 停止までの7日間も DB に `select 1` を投げ続けていたが、それでも一時停止した。
 > キープアライブ目的で監視を回す意味は無い（[ADR 0017](./adr/0017-health-check-is-on-demand-only.md)）。
 
 ### 「ログインはできるのに全画面エラー」になったら
@@ -482,71 +517,66 @@ npx supabase projects list
 これが動けば DB・データ・スキーマは無実で、原因は実行環境の設定に絞れる。
 
 ```bash
-DATABASE_URL='postgresql://postgres.<ref>:<pw>@aws-0-<region>.pooler.supabase.com:6543/postgres' \
+DATABASE_URL='postgresql://postgres.<ref>:<pw>@aws-<n>-<region>.pooler.supabase.com:6543/postgres' \
 NEXT_PUBLIC_SUPABASE_URL='https://<ref>.supabase.co' \
 NEXT_PUBLIC_SUPABASE_ANON_KEY='<anon key>' \
 PORT=3100 pnpm dev
 ```
 
+### 画面から確認する
+
+死活確認が通ったら、次を順に確かめる。
+
 1. サインアップして組織を作成できる
 2. ログイン後、従業員一覧が表示される（空状態でよい）
 3. 従業員を1件登録し、監査ログに記録されることを確認する
-4. 2つ目の組織を作り、**組織スイッチャーで切り替えるとデータが入れ替わる**
+4. 2つの組織に所属させ、**組織スイッチャーで切り替えるとデータが入れ替わる**。
+   画面からは2つ目の組織に入れないので、別のアカウントで組織を作り、
+   SQL で `memberships` に自分の行を足す
 
 症状と原因の対応は以下のとおり。
 
-| 症状                                   | 疑うべき箇所                                      |
-| -------------------------------------- | ------------------------------------------------- |
-| ログインできるが全画面が空             | 手順3の Auth フック設定漏れ                       |
-| 組織を切り替えても表示が変わらない     | `SUPABASE_SERVICE_ROLE_KEY` 未設定                |
-| パスワードリセットのリンクが localhost | 手順3の Site URL 再設定漏れ                       |
-| 画面は出るが一覧が常に空               | `DATABASE_URL` の向き先（プーラーのポート）を確認 |
+| 症状                                                         | 疑うべき箇所                                                                            |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| ログイン後、リダイレクトがループする                         | 「3. Auth 設定の反映」のフックの設定漏れ                                                |
+| 組織を切り替えるとエラーになる                               | `SUPABASE_SERVICE_ROLE_KEY` 未設定                                                      |
+| パスワードリセットのリンクが localhost                       | 「3. Auth 設定の反映」の Site URL の再設定漏れ、または `NEXT_PUBLIC_APP_URL` の直し漏れ |
+| ログイン直後に `/login?reason=membership-revoked` へ戻される | `DATABASE_URL` が別プロジェクトの DB を指している                                       |
 
-手順4 は `SUPABASE_SERVICE_ROLE_KEY` が正しく設定されていないと動かない。
+4 の組織切り替えは、`SUPABASE_SERVICE_ROLE_KEY` が正しく設定されていないと動かない。
 組織切替は JWT の `app_metadata` を Auth Admin API で書き換える実装であり、
 このキーが無いとサーバー側でエラーになる（`src/lib/supabase/admin.ts`）。
 フックの疎通と service_role の疎通を一度に確認できるので、必ず通しておく。
 
-## 検証環境へのデモデータ投入
+## デモデータの確認と作り直し
 
-`supabase/seed.sql` はローカル専用で、`supabase db reset` のときにしか実行されない
-（`supabase db push` が適用するのは `migrations/` のみ）。
-**README がローカル用に案内している4アカウントは、この手順を実行して
-初めて検証環境に存在する。** パスワードは公開リポジトリに載っているので、
-インターネットから届く環境には入れないこと（[ADR 0021](./adr/0021-public-demo-is-retired.md)）。
+投入の手順は「[デモデータの投入](#デモデータの投入)」にある。
 
-### 手順
+### 投入後の確認
 
-`seed.sql` はそのままリモートに流せる。冒頭で `purge_organization()` を呼んで
-既存のデモ組織を消してから入れ直すため、**何度実行してもよい**。
+接続文字列は投入のときと同じ Session pooler のもの。
 
 ```bash
-# 接続文字列は Supabase ダッシュボード → Project Settings → Database
-# （Session pooler ではなく Direct connection を使う。seed.sql は
-#   トランザクション内で複数ステートメントを流すため）
-psql "$DIRECT_DATABASE_URL" -f supabase/seed.sql
-```
-
-投入後の確認:
-
-```bash
-psql "$DIRECT_DATABASE_URL" -c \
+psql "postgresql://postgres.<project-ref>:<db-password>@aws-<n>-<region>.pooler.supabase.com:5432/postgres" -c \
   "select email from auth.users where email like '%@fondra.example.com' order by email;"
 ```
 
 4件（`hr@` / `manager@` / `owner@` / `viewer@`）が返れば成功。
-アプリ側で `owner@fondra.example.com` / `demo-password123` でログインできることまで見る。
+アプリ側で `owner@fondra.example.com` でログインできることまで見る。
 
 ### 荒れたときの作り直し
 
-デモ用アカウントの認証情報はリポジトリで公開しているが、**デモ組織への書き込みは
-Service Layer が拒否する**（`DEMO_READONLY_ORG_ID`。[ADR 0012](./adr/0012-demo-org-is-read-only.md)）。
+`DEMO_READONLY_ORG_ID` を設定してあれば、**デモ組織への書き込みは Service Layer が拒否する**
+（[ADR 0012](./adr/0012-demo-org-is-read-only.md)）。
 そのため通常の操作でデータが壊れることはない。
-seed をやり直したいときは上の `psql -f` を再実行すればよい。
+seed をやり直したいときは、投入と同じコマンドを再実行すればよい。
 
 組織単位で消したいだけなら `purge_organization()` を使う
-（`docs/architecture/multi-tenancy.md` 参照）。監査ログは追記専用トリガーで
+（[テナント分離設計](./architecture/multi-tenancy.md)）。監査ログは追記専用トリガーで
 保護されているため通常の `DELETE` では消えず、この関数が必要になる。
 
-検証環境そのものは壊れても作り直せる前提で、再構築は
-`link` → `db push` → `config push` の3コマンドで完了する。
+検証環境そのものは壊れても作り直せる前提でいる。新しい Supabase プロジェクトを作り、
+「1. Supabase Cloud プロジェクトの作成」からやり直す。URL・キー・接続文字列が変わるため、
+Vercel の環境変数も差し替えて再デプロイする。
+同じプロジェクトに `db push` をやり直しても、適用済みのマイグレーションは飛ばされるので、
+壊れたスキーマやデータは戻らない。

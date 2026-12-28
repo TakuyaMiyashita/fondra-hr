@@ -20,7 +20,7 @@
 sequenceDiagram
     actor User
     participant UI as サインアップ画面
-    participant SA as Server Action
+    participant SA as Server Action / Route Handler
     participant Auth as Supabase Auth
     participant SVC as Service Layer
     participant DB as PostgreSQL
@@ -36,7 +36,8 @@ sequenceDiagram
         Auth-->>SA: /auth/callback?code=...
         SA->>Auth: exchangeCodeForSession()
         SA->>SVC: completePendingSignUp()
-        SVC->>DB: INSERT organizations / memberships
+        SVC->>DB: INSERT organizations / memberships / audit_logs
+        SA->>Auth: updateUser()（預けた pending_org_name を消す）
         SA->>Auth: refreshSession()
         SA-->>UI: redirect /employees
     else メール確認が無効
@@ -44,10 +45,13 @@ sequenceDiagram
         SA->>SVC: createOrganizationWithOwner()
         SVC->>DB: INSERT organizations
         SVC->>DB: INSERT memberships (role=owner)
+        SVC->>DB: INSERT audit_logs
         SA->>Auth: refreshSession()
         SA-->>UI: redirect /dashboard
     end
 ```
+
+メール確認後の `/auth/callback` は Server Action ではなく Route Handler で受ける。
 
 `refreshSession()` を省くとメンバーシップ作成前の JWT のまま画面に入り、
 リダイレクトループになる。詳細は
@@ -77,6 +81,11 @@ sequenceDiagram
     MW-->>UI: 200 OK
 ```
 
+JWT の `role` は発行時点の値なので、認可には使わない。画面の描画と Server Action の
+たびに `getAuthContext()` が `memberships` を引き直し、DB の `role` を使う。行が無ければ
+`/auth/signout` へ送ってログアウトさせる
+（[ADR 0018](../adr/0018-role-authority-is-the-database.md)）。
+
 ## 3. 招待承認 → 組織参加
 
 ```mermaid
@@ -89,14 +98,19 @@ sequenceDiagram
     participant SVC as Service Layer
     participant DB as PostgreSQL
 
-    Admin->>DB: INSERT invitations (email, role, token, expires_at)
-    Admin-->>Invitee: 招待メール (リンク含む)
+    Admin->>SA: inviteMemberAction()
+    SA->>SVC: createInvitation(ctx, input)
+    SVC->>DB: INSERT invitations (email, role, token, expires_at)
+    SVC->>DB: INSERT audit_logs
+    Note over Admin,Invitee: 招待リンク（/invite/<token>）を届ける。<br/>メール送信もリンクの表示も未実装
     Invitee->>UI: /invite/[token] にアクセス
     UI->>SVC: getInvitationByToken()
-    SVC->>DB: SELECT invitations WHERE token = ?
+    SVC->>DB: SELECT invitations WHERE token = ?<br/>（未受諾かつ期限内のものだけ）
     SVC-->>UI: 招待情報 (org_name, role, email)
     Invitee->>UI: パスワード入力
     UI->>SA: acceptInviteAndSignUp()
+    SA->>SVC: getInvitationByToken()
+    Note over SA,SVC: 画面から届く組織・ロール・メールは使わず、<br/>トークンで引き直した招待の値を使う
     SA->>Auth: auth.signUp(options.data = { pending_invitation_token })
     alt メール確認が有効
         Auth-->>SA: user のみ（session なし）
@@ -108,6 +122,9 @@ sequenceDiagram
         SA->>SVC: acceptInvitation()
         SVC->>DB: INSERT memberships
         SVC->>DB: UPDATE invitations SET accepted_at
+        SVC->>DB: UPDATE employees SET user_id<br/>（メールが一致する未紐付けの従業員）
+        SVC->>DB: INSERT audit_logs
+        SA->>Auth: refreshSession()
         SA-->>UI: redirect /dashboard
     end
 ```
@@ -132,7 +149,7 @@ sequenceDiagram
         SA-->>UI: Result（toast 表示・遷移しない）
     else メンバーシップ有り
         SVC-->>SA: ok({ orgId, role })
-        SA->>Admin: updateUserById(userId, { app_metadata: { org_id } })
+        SA->>Admin: updateUserById(userId, { app_metadata: { org_id, role } })
         SA->>Auth: refreshSession()
         Auth->>Hook: JWT再発行時にフック実行
         Hook->>Hook: 新しい org_id で role 取得
@@ -174,7 +191,7 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     actor User
-    participant UI as 従業員一覧画面
+    participant UI as 従業員一覧 / 詳細画面
     participant SA as Server Action
     participant SVC as Service Layer
     participant DB as PostgreSQL
@@ -220,7 +237,7 @@ sequenceDiagram
     SA->>SA: avatars から一覧 → 削除 → 再度一覧して空を確認
     Note over SA: remove() は拒否されても error を返さない。<br/>消えたことを確かめないと顔写真だけ残る
     SA->>SVC: anonymizeEmployee(ctx, id)
-    SVC->>DB: UPDATE employees SET 氏名・メール・生年月日・<br/>社員番号・user_id を落とす, status='retired'
+    SVC->>DB: UPDATE employees SET<br/>氏名・社員番号は匿名の値に置き換え、<br/>フリガナ・メール・生年月日・avatar_path・user_id は NULL、<br/>status='retired'
     SVC->>DB: INSERT audit_logs（旧氏名は残さない）
     SVC-->>UI: ok
 ```
@@ -252,7 +269,7 @@ sequenceDiagram
     SA->>SVC: createOneOnOne(ctx, input)
     SVC->>SVC: authorize(ctx, 'create', 'one_on_one')
     SVC->>SVC: getOwnEmployeeId(ctx) で当事者判定
-    Note over SVC: member は自分が employee_id または interviewer_id の場合のみ。<br/>**authorize の第4引数では書けない**（同期関数で、<br/>本人判定は DB 参照が要るため）
+    Note over SVC: member は自分が employee_id または interviewer_id の場合のみ。<br/>authorize の第4引数では書けない（同期関数で、<br/>本人判定は DB 参照が要るため）
     SVC->>DB: INSERT one_on_ones
     SVC->>DB: INSERT audit_logs
     SVC-->>SA: ok
@@ -277,7 +294,7 @@ sequenceDiagram
     SVC->>DB: INSERT evaluation_cycles (status=draft)
     SVC-->>UI: ok
 
-    Note over Admin,DB: 評価者アサイン
+    Note over Admin,DB: 評価者アサイン<br/>（member も、自分が評価者の評価だけは作れる）
     Admin->>UI: 評価追加 Dialog（従業員 + 評価者選択）
     UI->>SA: createEvaluationAction(data)
     SA->>SVC: createEvaluation(ctx, input)
@@ -297,7 +314,7 @@ sequenceDiagram
     Admin->>SA: updateEvaluationAction({ status: 'confirmed' })
     SA->>SVC: updateEvaluation(ctx, input)
     SVC->>DB: UPDATE evaluations SET status = 'confirmed'
-    Note over SVC,DB: 以降、被評価者本人にもコメント**と評点**が返る<br/>（canReadEvaluationDetail）
+    Note over SVC,DB: 以降、被評価者本人にもコメントと評点が返る<br/>（canReadEvaluationDetail）
 ```
 
 評価コメント**と評点**の可視性は読み取り時にフィールド単位で制御している。
@@ -317,13 +334,22 @@ sequenceDiagram
 
     User->>UI: メッセージ入力
     UI->>API: POST /api/chat (messages)
-    API->>API: JWT 認証（parseJwtClaims）
-    API->>SVC: getOrgSummary(ctx)
-    SVC->>SVC: authorize(ctx, 'read', 'ai_assistant')
-    SVC->>DB: SELECT count(...)（org_id 限定）
-    DB-->>API: **個人を特定しない集計値だけ**
-    Note over SVC,API: 氏名・評価・1on1 の中身は渡さない。<br/>渡すとロール別・本人限定の可視制御を<br/>AI の回答経由で迂回できる
-    API->>LLM: システムプロンプト + ユーザーメッセージ
-    LLM-->>UI: ストリーミングレスポンス
+    API->>API: 認証（getUser + parseJwtClaims）
+    API->>SVC: getActiveMembership()
+    SVC->>DB: SELECT role FROM memberships
+    API->>API: レート制限（1ユーザー1分20回）と入力検証
+    Note over API: 未認証は 401、回数超過は 429、不正な入力は 400
+    alt ANTHROPIC_API_KEY が未設定
+        API-->>UI: 定型文をストリーミング（モック応答）
+    else 設定済み
+        API->>SVC: getOrgSummary(ctx)
+        SVC->>SVC: authorize(ctx, 'read', 'ai_assistant')
+        SVC->>DB: SELECT count(...)（org_id 限定）
+        DB-->>API: 個人を特定しない集計値だけ
+        Note over SVC,API: 氏名・評価・1on1 の中身は渡さない。<br/>渡すとロール別・本人限定の可視制御を<br/>AI の回答経由で迂回できる
+        API->>LLM: システムプロンプト + 会話の履歴
+        LLM-->>API: ストリーミングレスポンス
+        API-->>UI: UI message stream に変換して中継
+    end
     Note over UI: テキストがリアルタイムで表示
 ```

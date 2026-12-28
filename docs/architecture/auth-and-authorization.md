@@ -6,7 +6,7 @@ Supabase Auth を使用。メール + パスワードによる認証を基本と
 
 ### Custom Access Token Hook
 
-JWT 発行時に PL/pgSQL 関数 `auth.custom_access_token_hook` が呼ばれ、`app_metadata` にテナント情報を埋め込む。
+JWT 発行時に PL/pgSQL 関数 `public.custom_access_token_hook` が呼ばれ、`app_metadata` にテナント情報を埋め込む。
 
 ```mermaid
 sequenceDiagram
@@ -27,8 +27,16 @@ sequenceDiagram
 
 1. JWT の `app_metadata.org_id` を確認
 2. 値がある場合 → `memberships` でその組織のメンバーシップが存在するか検証
-3. メンバーシップが無効（削除済み等）なら → 最初のメンバーシップにフォールバック
+3. 値が無い、またはメンバーシップが無効（削除済み等）なら → 最も古いメンバーシップにフォールバック
 4. メンバーシップが一切ない → `org_id` と `role` を null に設定
+
+### JWT の role は認可に使わない
+
+claim はトークンを発行した時点の値で、メンバーの削除や降格があっても期限（1時間）まで
+変わらない。そのため `getAuthContext()`（`src/lib/auth.ts`）は毎リクエスト `memberships` を
+引き、`role` は DB の値を使う。所属が消えていれば `/auth/signout` へ送る。
+claim の `org_id` は「どの組織を見ているか」の指定にだけ使う
+（[ADR 0018](../adr/0018-role-authority-is-the-database.md)）。
 
 ### 組織切替フロー
 
@@ -43,7 +51,7 @@ sequenceDiagram
     App->>Service: switchOrganization(userId, orgBId)
     Note over Service: memberships を引いて所属を検証。<br/>無ければここで打ち切り（app_metadata は書かない）
     Service-->>App: ok({ orgId, role })
-    App->>Auth: admin.updateUserById(userId, { app_metadata: { org_id: orgBId } })
+    App->>Auth: admin.updateUserById(userId, { app_metadata: { org_id: orgBId, role } })
     Auth-->>App: OK
     App->>Auth: refreshSession()
     Note over Auth: Hook が再実行され JWT に org B の情報が入る
@@ -113,14 +121,17 @@ JWT（`app_metadata.org_id` が null）のまま画面に入り、リダイレ�
 
 ### ロール定義
 
-| ロール   | 説明                                          |
-| -------- | --------------------------------------------- |
-| `owner`  | 組織の作成者。全権限                          |
-| `admin`  | 管理者。owner と同等の権限（組織削除を除く）  |
-| `member` | 一般メンバー。参照 + 自分に紐づくデータの編集 |
-| `viewer` | 閲覧のみ。デモログイン用途                    |
+| ロール   | 説明                                                               |
+| -------- | ------------------------------------------------------------------ |
+| `owner`  | 組織の作成者。全権限。owner 自身のロール変更と除名は誰にもできない |
+| `admin`  | 管理者。アプリでできることは owner と同じ                          |
+| `member` | 一般メンバー。参照 + 自分に紐づくデータとスキルの編集              |
+| `viewer` | 閲覧のみ                                                           |
 
-### RLS と Service Layer の二層防御
+組織そのものの削除はどのロールにも開いていない。`service_role` で
+`purge_organization()` を実行する（[テナント分離設計](./multi-tenancy.md#例外-組織のパージ)）。
+
+### RLS と Service Layer の役割分担
 
 ```
 リクエスト
@@ -136,11 +147,10 @@ JWT（`app_metadata.org_id` が null）のまま画面に入り、リダイレ�
   テナント分離の両方を TypeScript で実装する
 - **RLS**: ポリシーは全テーブルに定義してあるが、**アプリ経路では評価されない**。
   Drizzle がテーブル所有者として接続するため。効くのは Data API 経由だけで、
-  そちらは権限を剥がして閉じてある
-
-以前この節は「RLS が Service Layer の手前で遮断する」「どちらか一方が漏れても
-データは守られる」と書いていたが、どちらも事実ではなかった。
-経緯は [ADR 0011](../adr/0011-data-api-is-closed.md)。
+  そちらは権限を剥がして閉じてある。経緯は [ADR 0011](../adr/0011-data-api-is-closed.md)
+- **Storage のポリシー**: アバター画像はブラウザから Supabase Storage API を直接叩けて
+  Service Layer を通らないため、例外的にポリシーが所属とロールを確かめる
+  （[RLS ポリシー](../database/rls-policy.md)）
 
 ### Service Layer 内部の3段階
 
@@ -153,7 +163,7 @@ authorize() の後にさらに2段階の絞り込みを行う。
 何もできない」に倒す。
 
 **フィールド単位（列単位）** — 従業員・評価サイクルの read は全ロールに
-開いているため、行単位では機微な列を守れない。生年月日と評価コメントは
+開いているため、行単位では機微な列を守れない。生年月日・評価コメント・評点は
 読み取り時に null へ潰す。
 
 ```
@@ -175,5 +185,6 @@ authorize() の後にさらに2段階の絞り込みを行う。
 
 - JWT 有効期限: 1時間（`config.toml` の `jwt_expiry = 3600`）
 - リフレッシュトークンローテーション有効
-- `src/proxy.ts` で全リクエスト時にセッション更新（Next.js 16 で `middleware.ts` から改名）
-- 未認証ユーザーは `/login` にリダイレクト
+- `src/proxy.ts` で、静的ファイルを除く全リクエスト時にセッション更新（Next.js 16 で `middleware.ts` から改名）
+- 未認証ユーザーは `/login` にリダイレクト。例外は `/` と、`src/lib/supabase/middleware.ts` の
+  `PUBLIC_PATHS`（ログイン・サインアップ・招待・パスワード再設定・`/auth/callback`・`/api/health`）

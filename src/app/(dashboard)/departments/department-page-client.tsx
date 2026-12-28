@@ -153,7 +153,9 @@ export function DepartmentPageClient({ initialTree, departments, role }: Props) 
         <div>
           <h1 className="text-2xl font-bold tracking-tight">組織図</h1>
           <p className="text-muted-foreground text-sm">
-            部署の階層構造を管理します。ドラッグ&ドロップで部署を移動できます。
+            {canManage
+              ? '部署の階層構造を管理します。ドラッグ&ドロップで部署を移動できます。'
+              : '部署の階層構造を表示します。'}
           </p>
         </div>
         {canManage && (
@@ -168,9 +170,11 @@ export function DepartmentPageClient({ initialTree, departments, role }: Props) 
         <div className="flex flex-col items-center justify-center py-12 text-center">
           <Building2 className="text-muted-foreground/50 size-12" />
           <h3 className="mt-4 text-lg font-semibold">部署がまだ登録されていません</h3>
-          <p className="text-muted-foreground mt-2 text-sm">
-            「部署を追加」ボタンから部署を作成して組織構造を構築しましょう。
-          </p>
+          {canManage && (
+            <p className="text-muted-foreground mt-2 text-sm">
+              「部署を追加」ボタンから部署を作成して組織構造を構築しましょう。
+            </p>
+          )}
         </div>
       ) : (
         <DndContext
@@ -194,13 +198,14 @@ export function DepartmentPageClient({ initialTree, departments, role }: Props) 
                   key={node.id}
                   node={node}
                   depth={0}
+                  canManage={canManage}
                   onEdit={handleEdit}
                   onDelete={handleDelete}
                   onAddChild={handleAddChild}
                 />
               ))}
             </div>
-            <DepartmentDropRoot />
+            {canManage && <DepartmentDropRoot />}
           </div>
 
           <DragOverlay>

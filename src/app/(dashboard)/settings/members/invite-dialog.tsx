@@ -28,6 +28,7 @@ import {
 import { inviteMemberSchema, type InviteMemberInput } from '@/lib/validations/settings';
 
 import { inviteMemberAction } from '../actions';
+import type { InvitationLink } from './invitation-link-dialog';
 
 // Base UI の Select は items を渡さないと、選択中の値をラベルではなく
 // 生の値（admin / member など）のまま表示する。
@@ -40,7 +41,8 @@ const ROLE_ITEMS: Record<string, string> = {
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSuccess: () => void;
+  /** 作った招待を渡す。リンクを見せるのは呼び出し側。 */
+  onSuccess: (invitation: InvitationLink) => void;
 }
 
 export function InviteDialog({ open, onOpenChange, onSuccess }: Props) {
@@ -64,9 +66,9 @@ export function InviteDialog({ open, onOpenChange, onSuccess }: Props) {
     startTransition(async () => {
       const result = await inviteMemberAction(data);
       if (result.success) {
-        toast.success('招待を送信しました');
+        toast.success('招待を作成しました');
         reset();
-        onSuccess();
+        onSuccess({ email: data.email, token: result.data.token });
       } else {
         toast.error(result.error);
       }
@@ -84,7 +86,9 @@ export function InviteDialog({ open, onOpenChange, onSuccess }: Props) {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>メンバーを招待</DialogTitle>
-          <DialogDescription>メールアドレスとロールを指定して招待します</DialogDescription>
+          <DialogDescription>
+            メールアドレスとロールを指定して、招待リンクを作成します
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <FormField invalid={!!errors.email}>

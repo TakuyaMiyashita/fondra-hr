@@ -19,6 +19,8 @@ export interface PendingInvitation {
   id: string;
   email: string;
   role: Role;
+  /** 招待リンクに入る値。知っていれば参加できるので、admin 以上にだけ渡す。 */
+  token: string;
   expiresAt: Date;
   createdAt: Date;
 }

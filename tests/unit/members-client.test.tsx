@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MembersClient } from '@/app/(dashboard)/settings/members/members-client';
@@ -36,6 +37,7 @@ function makeInvitation(overrides: Partial<PendingInvitation> = {}): PendingInvi
     id: 'i-1',
     email: 'invited@example.com',
     role: 'viewer',
+    token: 'tok-1',
     expiresAt: new Date('2025-12-31T00:00:00Z'),
     createdAt: new Date('2025-01-01T00:00:00Z'),
     ...overrides,
@@ -134,6 +136,20 @@ describe('MembersClient', () => {
       expect(screen.getByText('保留中の招待')).toBeInTheDocument();
       expect(screen.getByText('invited@example.com')).toBeInTheDocument();
       expect(screen.getByText('閲覧者')).toBeInTheDocument();
+    });
+
+    it('保留中の招待から、招待リンクをもう一度表示できる', async () => {
+      // 作った直後の画面を閉じても、期限内なら渡し直せるようにする。
+      const user = userEvent.setup();
+      renderMembers('admin', [makeMember()], [makeInvitation()]);
+
+      await user.click(
+        screen.getByRole('button', { name: 'invited@example.com への招待リンクを表示' }),
+      );
+
+      expect(await screen.findByRole('textbox', { name: 'リンク' })).toHaveValue(
+        `${window.location.origin}/invite/tok-1`,
+      );
     });
 
     it('招待が0件のときは一覧そのものを出さない', () => {

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CycleDetailView } from '@/app/(dashboard)/evaluations/cycle-detail-view';
+import type { Role } from '@/services/auth-context';
 import type { CycleStatus, CycleWithEvaluations, Evaluation } from '@/types/evaluation';
 
 // 子ダイアログは自前のフォーム・Server Action を抱えるため差し替える。
@@ -29,6 +30,7 @@ function makeEvaluation(overrides: Partial<Evaluation> = {}): Evaluation {
     ratings: { achievement: 4, teamwork: 5 },
     comment: '期待を上回る成果',
     status: 'confirmed',
+    canEdit: true,
     createdAt: new Date('2025-07-01T00:00:00Z'),
     ...overrides,
   };
@@ -52,8 +54,17 @@ function makeDetail(
   };
 }
 
-function renderView(detail: CycleWithEvaluations, onBack = vi.fn()) {
-  render(<CycleDetailView detail={detail} employees={[]} onBack={onBack} onRefresh={vi.fn()} />);
+function renderView(detail: CycleWithEvaluations, role: Role = 'admin') {
+  const onBack = vi.fn();
+  render(
+    <CycleDetailView
+      role={role}
+      detail={detail}
+      employees={[]}
+      onBack={onBack}
+      onRefresh={vi.fn()}
+    />,
+  );
   return { onBack };
 }
 
@@ -140,6 +151,7 @@ describe('CycleDetailView', () => {
     ] as const) {
       const { unmount } = render(
         <CycleDetailView
+          role="admin"
           detail={makeDetail([], status)}
           employees={[]}
           onBack={vi.fn()}
@@ -168,5 +180,49 @@ describe('CycleDetailView', () => {
     expect(
       screen.getByRole('button', { name: `${makeEvaluation().employeeName} の評価の操作` }),
     ).toBeInTheDocument();
+  });
+
+  describe('ロールによる出し分け', () => {
+    const openMenu = async () => {
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: '山田 太郎 の評価の操作' }));
+    };
+
+    it.each(['owner', 'admin', 'member'] as const)('%s には追加ボタンを出す', (role) => {
+      renderView(makeDetail([]), role);
+
+      expect(screen.getByRole('button', { name: '評価を追加' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '最初の評価を追加' })).toBeInTheDocument();
+    });
+
+    it('viewer には追加ボタンを出さない', () => {
+      renderView(makeDetail([]), 'viewer');
+
+      expect(screen.queryByRole('button', { name: /評価を追加/ })).not.toBeInTheDocument();
+    });
+
+    it('admin の操作メニューには入力と削除が並ぶ', async () => {
+      renderView(makeDetail([makeEvaluation()]), 'admin');
+      await openMenu();
+
+      expect(await screen.findByRole('menuitem', { name: '評価を入力' })).toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: '削除' })).toBeInTheDocument();
+    });
+
+    it('member の操作メニューには削除を出さない', async () => {
+      renderView(makeDetail([makeEvaluation({ status: 'draft' })]), 'member');
+      await openMenu();
+
+      expect(await screen.findByRole('menuitem', { name: '評価を入力' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: '削除' })).not.toBeInTheDocument();
+    });
+
+    it('編集できない評価には操作メニュー自体を出さない', () => {
+      // 他人が評価者の評価は、member が開いても保存で必ず失敗する。
+      renderView(makeDetail([makeEvaluation({ canEdit: false })]), 'member');
+
+      expect(screen.getByText('山田 太郎')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /の評価の操作$/ })).not.toBeInTheDocument();
+    });
   });
 });

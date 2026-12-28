@@ -245,6 +245,7 @@ export async function listPendingInvitations(ctx: AuthContext): Promise<PendingI
       id: invitations.id,
       email: invitations.email,
       role: invitations.role,
+      token: invitations.token,
       expiresAt: invitations.expiresAt,
       createdAt: invitations.createdAt,
     })

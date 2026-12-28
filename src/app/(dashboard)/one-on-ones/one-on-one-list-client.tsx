@@ -60,8 +60,10 @@ export function OneOnOneListClient({
   employees,
   role,
 }: Props) {
-  // 1on1 の作成は member 以上。viewer は閲覧のみ。
-  const canCreate = roleAtLeast(role, 'member');
+  // 1on1 の作成・編集は member 以上、削除は admin 以上。viewer は閲覧のみ。
+  // member が編集できるのは自分が当事者の記録だけだが、一覧にはそれしか出ない。
+  const canWrite = roleAtLeast(role, 'member');
+  const canDelete = roleAtLeast(role, 'admin');
   const router = useRouter();
   const {
     items: records,
@@ -125,7 +127,7 @@ export function OneOnOneListClient({
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold tracking-tight">1on1記録</h1>
-        {canCreate && (
+        {canWrite && (
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="mr-1.5 h-4 w-4" />
             1on1を記録
@@ -178,7 +180,7 @@ export function OneOnOneListClient({
           <p className="text-muted-foreground mt-2 text-sm">
             1on1ミーティングを記録して、コミュニケーションの質を向上させましょう。
           </p>
-          {canCreate && (
+          {canWrite && (
             <Button className="mt-6" onClick={() => setCreateOpen(true)}>
               <Plus className="mr-1.5 h-4 w-4" />
               最初の1on1を記録
@@ -205,24 +207,28 @@ export function OneOnOneListClient({
                       <p className="text-muted-foreground line-clamp-2 text-sm">{record.notes}</p>
                     )}
                   </div>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      aria-label={`${record.employeeName} の1on1記録の操作`}
-                      render={<Button variant="ghost" size="icon-sm" />}
-                    >
-                      <MoreHorizontal className="h-4 w-4" />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onClick={() => setEditRecord(record)}>
-                        <Pencil className="mr-2 h-4 w-4" />
-                        編集
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => setDeleteRecord(record)}>
-                        <Trash2 className="mr-2 h-4 w-4" />
-                        削除
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  {canWrite && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        aria-label={`${record.employeeName} の1on1記録の操作`}
+                        render={<Button variant="ghost" size="icon-sm" />}
+                      >
+                        <MoreHorizontal className="h-4 w-4" />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onClick={() => setEditRecord(record)}>
+                          <Pencil className="mr-2 h-4 w-4" />
+                          編集
+                        </DropdownMenuItem>
+                        {canDelete && (
+                          <DropdownMenuItem onClick={() => setDeleteRecord(record)}>
+                            <Trash2 className="mr-2 h-4 w-4" />
+                            削除
+                          </DropdownMenuItem>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
                 </CardContent>
               </Card>
             ))}

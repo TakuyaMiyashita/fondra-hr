@@ -1,4 +1,9 @@
+import { readFileSync } from 'node:fs';
+
 import { test, expect } from '@playwright/test';
+
+import { adminDelete, adminInsert } from './admin-api';
+import { FIXTURES_FILE, type Fixtures } from './authorization-fixtures';
 
 // E2E 用組織はシードデータを持たないため、空状態と一覧のどちらでも
 // 成立するアサーションにしている（他の spec と同じ方針）。
@@ -31,6 +36,38 @@ test.describe('評価', () => {
 
     await expect(page.getByText('評価サイクルを作成しました')).toBeVisible();
     await expect(page.getByText(name)).toBeVisible();
+  });
+
+  test('サイクルのステータスを変えると、リロードしても残る', async ({ page }) => {
+    const name = `E2Eステータス変更-${Date.now()}`;
+    const { orgId } = JSON.parse(readFileSync(FIXTURES_FILE, 'utf-8')) as Fixtures;
+    const [cycle] = await adminInsert<{ id: string }[]>('evaluation_cycles', {
+      org_id: orgId,
+      name,
+      period_start: '2026-04-01',
+      period_end: '2026-09-30',
+      status: 'draft',
+    });
+
+    try {
+      await page.goto('/evaluations');
+      await page.waitForLoadState('networkidle');
+      await page.getByRole('button', { name: `${name} の操作` }).click();
+      await page.getByRole('menuitem', { name: '編集' }).click();
+
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('combobox').click();
+      await page.getByRole('option', { name: '完了' }).click();
+      await dialog.getByRole('button', { name: '更新' }).click();
+      await expect(page.getByText('評価サイクルを更新しました')).toBeVisible();
+
+      // 画面の表示だけでなく、保存されたことを見る。
+      await page.reload();
+      const card = page.locator('[data-slot="card"]').filter({ hasText: name });
+      await expect(card.getByText('完了', { exact: true })).toBeVisible();
+    } finally {
+      await adminDelete(`evaluation_cycles?id=eq.${cycle.id}`);
+    }
   });
 
   test('validates required cycle name', async ({ page }) => {

@@ -196,7 +196,8 @@ supabase/
 - 空状態（アイコン + 説明 + CTA）は全画面で設計する
 - **ロールで出し分けるボタンは `roleAtLeast()`（`@/lib/roles`）を使う**。
   ロール階層の定義はここ1箇所。サーバーの `hasMinRole()` も同じものを引く。
-  主なボタンの出し分けは `tests/e2e/role-gated-buttons.spec.ts` が owner / member / viewer で検査する
+  作成ボタンと一覧の行ごとの操作は `tests/e2e/role-gated-buttons.spec.ts` が
+  owner / member / viewer で検査する。画面を足したら `CASES` / `ROW_CASES` にも足す
 - アイコンのみのボタン・リンクには `aria-label` を付ける。一覧の行内なら対象名を
   含める（`${m.email} を削除`）。`tests/e2e/accessible-names.spec.ts` が横断で検査する
 - プレースホルダーページ（実データ取得未実装）には loading/error は不要。実データ取得の実装時に追加する

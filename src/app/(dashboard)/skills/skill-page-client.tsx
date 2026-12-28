@@ -49,7 +49,7 @@ export function SkillPageClient({
           />
         </TabsContent>
         <TabsContent value="matrix">
-          <SkillMatrixClient categories={categories} departments={departments} />
+          <SkillMatrixClient categories={categories} departments={departments} role={role} />
         </TabsContent>
       </Tabs>
     </div>

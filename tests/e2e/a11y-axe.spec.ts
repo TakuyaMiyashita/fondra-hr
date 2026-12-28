@@ -155,6 +155,25 @@ for (const d of DIALOGS) {
   });
 }
 
+test('/settings/members: 招待リンクのダイアログに axe 違反が無い', async ({ page }) => {
+  const token = await createInvitation(fixtures().orgId);
+  try {
+    await page.goto('/settings/members');
+    await page.waitForLoadState('networkidle');
+    await page
+      .getByRole('button', { name: / への招待リンクを表示$/ })
+      .first()
+      .click();
+    await expect(page.getByRole('dialog', { name: '招待リンク' })).toBeVisible();
+
+    const { violations } = await axe(page).include('[role="dialog"]').analyze();
+
+    expect(violations, format(violations)).toEqual([]);
+  } finally {
+    await deleteInvitation(token);
+  }
+});
+
 /**
  * 従業員のシートとダイアログ。
  *

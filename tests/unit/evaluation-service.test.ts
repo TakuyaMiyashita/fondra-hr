@@ -628,7 +628,7 @@ describe('getCycle', () => {
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.cycle).toEqual(cycleRow);
-      expect(result.data.evaluations).toEqual(evalRows);
+      expect(result.data.evaluations).toEqual([{ ...evalRows[0], canEdit: true }]);
     }
   });
 
@@ -817,6 +817,45 @@ describe('getCycle — 評価の中身のフィールド制御', () => {
       status: 'draft',
       comment: null,
       ratings: null,
+    });
+  });
+
+  /** ボタンの出し分けに使う値。`updateEvaluation()` が受け付ける範囲と揃っていること。 */
+  describe('canEdit', () => {
+    async function canEdit(ctx: AuthContext, own: unknown[] = [{ id: 'me' }], status = 'draft') {
+      const { getCycle } = await import('@/services/evaluation');
+
+      const db = await getDb();
+      const rows = evalRows.map((row) => ({ ...row, status }));
+      db.select.mockImplementation(createSelectSequence([[cycleRow], [], [], rows, own]));
+
+      const result = await getCycle(ctx, 'c1');
+      if (!result.success) throw new Error('取得に失敗した');
+      return result.data.evaluations.map((e) => e.canEdit);
+    }
+
+    it.each(rolesAtLeast('admin'))('%s は確定済みも含めて全件を編集できる', async (role) => {
+      await expect(canEdit(CTX_BY_ROLE[role])).resolves.toEqual([true, true]);
+      await expect(canEdit(CTX_BY_ROLE[role], [], 'confirmed')).resolves.toEqual([true, true]);
+    });
+
+    it('member は自分が評価者の評価だけ編集できる', async () => {
+      await expect(canEdit(memberCtx)).resolves.toEqual([true, false]);
+    });
+
+    it('member は自分が評価者でも、確定済みなら編集できない', async () => {
+      await expect(canEdit(memberCtx, [{ id: 'me' }], 'confirmed')).resolves.toEqual([
+        false,
+        false,
+      ]);
+    });
+
+    it('従業員と紐付いていない member は編集できない', async () => {
+      await expect(canEdit(memberCtx, [])).resolves.toEqual([false, false]);
+    });
+
+    it('viewer は自分が評価者でも編集できない', async () => {
+      await expect(canEdit(viewerCtx)).resolves.toEqual([false, false]);
     });
   });
 });

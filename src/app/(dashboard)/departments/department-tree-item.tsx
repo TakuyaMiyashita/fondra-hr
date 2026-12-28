@@ -28,6 +28,8 @@ import type { DepartmentTreeNode } from '@/types/department';
 interface DepartmentTreeItemProps {
   node: DepartmentTreeNode;
   depth: number;
+  /** 並べ替え・子部署の追加・編集・削除を出すか。 */
+  canManage: boolean;
   onEdit: (node: DepartmentTreeNode) => void;
   onDelete: (node: DepartmentTreeNode) => void;
   onAddChild: (parentId: string) => void;
@@ -36,6 +38,7 @@ interface DepartmentTreeItemProps {
 export function DepartmentTreeItem({
   node,
   depth,
+  canManage,
   onEdit,
   onDelete,
   onAddChild,
@@ -69,15 +72,17 @@ export function DepartmentTreeItem({
         )}
         style={{ paddingLeft: `${depth * 24 + 8}px` }}
       >
-        <button
-          type="button"
-          className="text-muted-foreground hover:text-foreground flex size-5 shrink-0 cursor-grab items-center justify-center rounded-sm active:cursor-grabbing"
-          {...attributes}
-          {...listeners}
-          aria-label={`${node.name} を並べ替え`}
-        >
-          <GripVertical className="size-4" />
-        </button>
+        {canManage && (
+          <button
+            type="button"
+            className="text-muted-foreground hover:text-foreground flex size-5 shrink-0 cursor-grab items-center justify-center rounded-sm active:cursor-grabbing"
+            {...attributes}
+            {...listeners}
+            aria-label={`${node.name} を並べ替え`}
+          >
+            <GripVertical className="size-4" />
+          </button>
+        )}
 
         <button
           type="button"
@@ -103,38 +108,40 @@ export function DepartmentTreeItem({
           {node.employeeCount}
         </Badge>
 
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            aria-label={`${node.name} の操作`}
-            render={
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-7 opacity-0 group-hover:opacity-100"
-              />
-            }
-          >
-            <MoreHorizontal className="size-4" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => onAddChild(node.id)}>
-              <Plus className="mr-2 size-4" />
-              子部署を追加
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onEdit(node)}>
-              <Pencil className="mr-2 size-4" />
-              編集
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              className="text-destructive focus:text-destructive"
-              onClick={() => onDelete(node)}
+        {canManage && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label={`${node.name} の操作`}
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 opacity-0 group-hover:opacity-100"
+                />
+              }
             >
-              <Trash2 className="mr-2 size-4" />
-              削除
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+              <MoreHorizontal className="size-4" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => onAddChild(node.id)}>
+                <Plus className="mr-2 size-4" />
+                子部署を追加
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => onEdit(node)}>
+                <Pencil className="mr-2 size-4" />
+                編集
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                className="text-destructive focus:text-destructive"
+                onClick={() => onDelete(node)}
+              >
+                <Trash2 className="mr-2 size-4" />
+                削除
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
 
       {hasChildren && expanded && (
@@ -144,6 +151,7 @@ export function DepartmentTreeItem({
               key={child.id}
               node={child}
               depth={depth + 1}
+              canManage={canManage}
               onEdit={onEdit}
               onDelete={onDelete}
               onAddChild={onAddChild}

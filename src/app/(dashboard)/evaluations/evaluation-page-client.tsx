@@ -49,7 +49,7 @@ interface Props {
 }
 
 export function EvaluationPageClient({ initialCycles, employees, role }: Props) {
-  // 評価サイクルの作成は admin 以上。評価そのものは member も作れる。
+  // 評価サイクルの作成・編集・削除は admin 以上。評価そのものは member も作れる。
   const canManageCycle = roleAtLeast(role, 'admin');
   const router = useRouter();
   const [cycles, setCycles] = useState(initialCycles);
@@ -84,6 +84,7 @@ export function EvaluationPageClient({ initialCycles, employees, role }: Props) 
   if (selectedDetail) {
     return (
       <CycleDetailView
+        role={role}
         detail={selectedDetail}
         employees={employees}
         onBack={() => setSelectedDetail(null)}
@@ -155,24 +156,26 @@ export function EvaluationPageClient({ initialCycles, employees, role }: Props) 
                 </div>
                 {/* z-10 で after:inset-0 の当たり判定より上に出す */}
                 <div className="relative z-10 flex items-center gap-1">
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      aria-label={`${cycle.name} の操作`}
-                      render={<Button variant="ghost" size="icon-sm" />}
-                    >
-                      <MoreHorizontal className="h-4 w-4" />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onClick={() => setEditCycle(cycle)}>
-                        <Pencil className="mr-2 h-4 w-4" />
-                        編集
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => setDeleteCycle(cycle)}>
-                        <Trash2 className="mr-2 h-4 w-4" />
-                        削除
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  {canManageCycle && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        aria-label={`${cycle.name} の操作`}
+                        render={<Button variant="ghost" size="icon-sm" />}
+                      >
+                        <MoreHorizontal className="h-4 w-4" />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onClick={() => setEditCycle(cycle)}>
+                          <Pencil className="mr-2 h-4 w-4" />
+                          編集
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setDeleteCycle(cycle)}>
+                          <Trash2 className="mr-2 h-4 w-4" />
+                          削除
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
                   <ChevronRight className="text-muted-foreground h-4 w-4" />
                 </div>
               </CardContent>

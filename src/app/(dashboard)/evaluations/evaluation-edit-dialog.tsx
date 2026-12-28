@@ -55,11 +55,22 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   evaluation: Evaluation;
+  /** 「確定」を選べるか。確定は admin 以上に限る。 */
+  canConfirm: boolean;
   onSuccess: () => void;
 }
 
-export function EvaluationEditDialog({ open, onOpenChange, evaluation, onSuccess }: Props) {
+export function EvaluationEditDialog({
+  open,
+  onOpenChange,
+  evaluation,
+  canConfirm,
+  onSuccess,
+}: Props) {
   const [isPending, startTransition] = useTransition();
+  const statusOptions = Object.entries(STATUS_ITEMS).filter(
+    ([value]) => canConfirm || value !== 'confirmed',
+  );
   const existingRatings = (evaluation.ratings ?? {}) as Record<string, number>;
 
   const {
@@ -185,7 +196,7 @@ export function EvaluationEditDialog({ open, onOpenChange, evaluation, onSuccess
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {Object.entries(STATUS_ITEMS).map(([value, label]) => (
+                {statusOptions.map(([value, label]) => (
                   <SelectItem key={value} value={value}>
                     {label}
                   </SelectItem>

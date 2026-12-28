@@ -26,6 +26,8 @@ export interface Evaluation {
   ratings: Record<string, number> | null;
   comment: string | null;
   status: EvalStatus;
+  /** 閲覧している人が編集できるか。ボタンの出し分けに使う。 */
+  canEdit: boolean;
   createdAt: Date;
 }
 

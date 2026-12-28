@@ -3,8 +3,9 @@
 ## 設計方針
 
 - 全テーブルで RLS を有効化
-- ポリシーは **テナント分離（org_id チェック）のみ**
+- テーブルのポリシーは **テナント分離（org_id チェック）のみ**
 - ロール別の細かな制御は Service Layer で実装
+- 例外は Storage。ポリシーがロールも見る（後述）
 
 > **RLS はアプリの経路では評価されない。**
 > Drizzle は `postgres`（テーブル所有者）として接続しており、所有者に RLS は
@@ -34,14 +35,14 @@ Custom Access Token Hook が `memberships` テーブルを参照し、ユーザ�
 
 ### organizations
 
-| 操作   | ポリシー                  | 条件                    |
-| ------ | ------------------------- | ----------------------- |
-| SELECT | `organizations_select`    | `id = current_org_id()` |
-| UPDATE | `organizations_update`    | `id = current_org_id()` |
-| INSERT | なし（service_role のみ） | —                       |
-| DELETE | なし（service_role のみ） | —                       |
+| 操作   | ポリシー               | 条件                    |
+| ------ | ---------------------- | ----------------------- |
+| SELECT | `organizations_select` | `id = current_org_id()` |
+| UPDATE | `organizations_update` | `id = current_org_id()` |
+| INSERT | なし                   | —                       |
+| DELETE | なし                   | —                       |
 
-組織の作成・削除は Service Layer が `service_role` クライアント経由で行う。サインアップ時の組織作成は認証済みユーザーの JWT にまだ `org_id` がないため、`authenticated` による INSERT は不可。
+組織の作成は Service Layer の `createOrganizationWithOwner()` が Drizzle で行うため、RLS の対象にならない。削除は DB 関数 `purge_organization()` を `service_role` で実行する。サインアップ時の JWT にはまだ `org_id` が無く `current_org_id()` では判定できないため、`authenticated` 向けの INSERT ポリシーは置いていない。
 
 ### memberships
 
@@ -81,26 +82,23 @@ Custom Access Token Hook が `memberships` テーブルを参照し、ユーザ�
 | UPDATE | なし + BEFORE トリガーで例外 | —                           |
 | DELETE | なし + BEFORE トリガーで例外 | —                           |
 
+トリガーが DELETE を通すのは `purge_organization()` の実行中だけ。UPDATE は常に拒否する。
+
 ## API アクセス権限
 
-`auto_expose_new_tables` が無効のため、`authenticated` ロールに明示的な GRANT が必要：
+`anon` / `authenticated` には、`public` のどのテーブル・ビューの権限も与えていない。
+初期のマイグレーションで `authenticated` に付けたテーブル・ビューの GRANT は、
+`20260822000001` ですべて剥がした。最終的な権限は次のとおり。
 
-| テーブル               | GRANT                          |
-| ---------------------- | ------------------------------ |
-| `organizations`        | SELECT, UPDATE                 |
-| `memberships`          | SELECT, INSERT, UPDATE, DELETE |
-| `invitations`          | SELECT, INSERT, UPDATE, DELETE |
-| `departments`          | SELECT, INSERT, UPDATE, DELETE |
-| `employees`            | SELECT, INSERT, UPDATE, DELETE |
-| `skills`               | SELECT, INSERT, UPDATE, DELETE |
-| `employee_skills`      | SELECT, INSERT, UPDATE, DELETE |
-| `one_on_ones`          | SELECT, INSERT, UPDATE, DELETE |
-| `evaluation_cycles`    | SELECT, INSERT, UPDATE, DELETE |
-| `evaluations`          | SELECT, INSERT, UPDATE, DELETE |
-| `audit_logs`           | SELECT, INSERT                 |
-| `employee_risk_scores` | SELECT                         |
+| ロール                | テーブル・ビューの権限                             |
+| --------------------- | -------------------------------------------------- |
+| `anon`                | なし                                               |
+| `authenticated`       | なし                                               |
+| `service_role`        | 全テーブルに ALL、`employee_risk_scores` に SELECT |
+| `supabase_auth_admin` | `memberships` に SELECT（JWT のフックが読むため）  |
 
-`anon` ロールにはいずれのテーブルへのアクセスも付与しない。
+新しいテーブルにも `anon` / `authenticated` への GRANT を書かない。
+`pnpm check:conventions` の `data-api-grant` が検査する。
 
 ## Storage（avatars バケット）
 
@@ -126,13 +124,16 @@ Service Layer が経路上に無い。ポリシーが唯一の実行地点なの
 - `tests/rls/storage-avatars.test.ts` — avatars バケットのポリシー（ロール・降格の即時反映・デモ組織）
 - `tests/rls/tenant-isolation.test.ts` — テナント基盤テーブル
 - `tests/rls/domain-tables.test.ts` — 業務ドメインテーブル
+- `tests/rls/data-api-closed.test.ts` — Data API の閉鎖
+
+テーブルの GRANT は剥がしてあるため、ポリシーの検証ではトランザクションの中でだけ
+GRANT を与え、終わったら ROLLBACK する（`tests/rls/rls-client.ts`）。
 
 検証内容:
 
 - 2つの異なるテナントのユーザーが、相互のデータにアクセスできないこと
-- SELECT / INSERT / UPDATE / DELETE の全操作でテナント分離が機能すること
+- テナント分離が機能すること（SELECT は全テーブル、INSERT / UPDATE / DELETE は一部のテーブル）
 - Custom Access Token Hook が JWT に正しく `org_id` / `role` を埋め込むこと
 - `audit_logs` の UPDATE / DELETE が DB レベルで拒否されること
-- `employee_risk_scores` ビューのテナント分離とスコア計算
-- Data API が `anon` / `authenticated` から閉じていること
-  （`tests/rls/data-api-closed.test.ts`。組織内のロール昇格を含む）
+- `employee_risk_scores` ビューのテナント分離と、スコアが値域に収まること
+- Data API が `anon` / `authenticated` から閉じていること（組織内のロール昇格を含む）

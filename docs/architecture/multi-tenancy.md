@@ -17,10 +17,11 @@ graph LR
     style API stroke-dasharray: 5 5
 ```
 
-### Layer 1: Service Layer（唯一の経路 / 主防御）
+### Layer 1: Service Layer（唯一の経路 / 唯一の防御）
 
-- 全クエリに `WHERE org_id = ctx.orgId` を自動付与
-- `ctx.orgId` は JWT Custom Claims から取得した値のみ使用
+- 全クエリに `WHERE org_id = ctx.orgId` を付ける。自動で付く仕組みは無く、各メソッドが明示的に書く
+- `ctx.orgId` は JWT Custom Claims の `org_id` から取り、毎リクエスト `memberships` で所属を
+  確かめた値だけを使う（`getAuthContext()` / `src/lib/auth.ts`）
 - Service Layer を経由しない DB アクセスは禁止
 
 ### Layer 2: Data API を閉じる
@@ -39,21 +40,26 @@ Supabase は Data API を既定で公開する。ここが開いていると、�
 いるが、**アプリの経路では RLS は評価されない**。Drizzle は `DATABASE_URL` で
 `postgres`（テーブル所有者）として接続しており、所有者に RLS は適用されないため。
 
-| 経路                            | RLS が効くか | 認可を担うもの |
-| ------------------------------- | ------------ | -------------- |
-| アプリ（RSC / Server Action）   | **効かない** | Service Layer  |
-| Data API（PostgREST / GraphQL） | 効く         | —（閉鎖済み）  |
+| 経路                            | RLS が効くか | 認可を担うもの     |
+| ------------------------------- | ------------ | ------------------ |
+| アプリ（RSC / Server Action）   | **効かない** | Service Layer      |
+| Data API（PostgREST / GraphQL） | 効く         | —（閉鎖済み）      |
+| Storage API（`avatars`）        | 効く         | Storage のポリシー |
 
-つまり現状の RLS は「GRANT を戻したときのための保険」であって、
+つまり現状のテーブルの RLS は「GRANT を戻したときのための保険」であって、
 稼働中の防御層ではない。ポリシーを残しているのは、将来 Data API を開ける
 判断をしたときに無防備にならないようにするため。
 
 **「二重防御があるから Service Layer は多少雑でもよい」とは考えないこと。**
 テナント分離は実質 Service Layer の単独責任である。
 
+例外は Storage。ブラウザから Supabase Storage API を直接叩けて Service Layer を通らないため、
+`storage.objects` のポリシーが所属とロールを確かめる。パスの1階層目を組織 ID とし、
+`memberships` と突き合わせる（`supabase/migrations/20260829000001_avatar_policies_use_memberships.sql`）。
+
 ## org_id の強制
 
-全テーブルに `org_id uuid not null` を持たせる。`evaluations` のように親テーブル（`evaluation_cycles`）経由で `org_id` を辿れるテーブルでも、直接 `org_id` を持つ。理由:
+テナントそのものである `organizations` を除き、全テーブルに `org_id uuid not null` を持たせる。`evaluations` のように親テーブル（`evaluation_cycles`）経由で `org_id` を辿れるテーブルでも、直接 `org_id` を持つ。理由:
 
 1. RLS ポリシーが全テーブルで同一パターン（`org_id = current_org_id()`）になり、設定漏れを防げる
 2. JOIN なしでテナント判定できるため、パフォーマンスが予測しやすい
@@ -79,7 +85,7 @@ Supabase は Data API を既定で公開する。ここが開いていると、�
 `audit_logs` は DB レベルで UPDATE/DELETE を禁止する:
 
 - BEFORE UPDATE / BEFORE DELETE トリガーで例外を発生
-- `authenticated` ロールには SELECT + INSERT のみ GRANT
+- `authenticated` ロールには GRANT が無い（Data API の閉鎖による）。RLS ポリシーも SELECT と INSERT しか定義していない
 - service_role でも UPDATE/DELETE はトリガーでブロックされる
 
 ### 例外: 組織のパージ
@@ -90,11 +96,10 @@ Supabase は Data API を既定で公開する。ここが開いていると、�
 
 そのため、明示的なパージ操作のときだけ削除を通す経路を用意している。
 
-| 操作                             | 通常時   | パージ中                                 |
-| -------------------------------- | -------- | ---------------------------------------- |
-| `audit_logs` の UPDATE           | 拒否     | **拒否**（書き換えは常に認めない）       |
-| `audit_logs` の DELETE           | 拒否     | 許可                                     |
-| ドメインテーブル変更時の監査記録 | 記録する | 記録しない（記録先の組織ごと消えるため） |
+| 操作                   | 通常時 | パージ中                           |
+| ---------------------- | ------ | ---------------------------------- |
+| `audit_logs` の UPDATE | 拒否   | **拒否**（書き換えは常に認めない） |
+| `audit_logs` の DELETE | 拒否   | 許可                               |
 
 ```sql
 -- 組織とその全関連データ（監査ログ含む）を削除する唯一の経路

@@ -32,7 +32,7 @@
   `fireEvent` は DOM イベントを直接発火するだけで、実際のクリックに伴う
   フォーカス移動やポインタイベントの並びを再現しない。Base UI の Select /
   Popover はそれらに依存して開閉するため、`fireEvent` では検証できない
-- `server-only` — service_role キーを使う `src/lib/supabase/admin.ts` と DB 接続の `src/db/index.ts` を Client Component から誤って import したときにビルドで止めるため（追加済み、セキュリティ監査 F-15）
+- `server-only` — service_role キーを使う `src/lib/supabase/admin.ts` と DB 接続の `src/db/index.ts` を Client Component から誤って import したときにビルドで止めるため（追加済み）
 - `date-fns` — 日付操作
 - `@axe-core/playwright` + `axe-core` — a11y の横断検査（追加済み）。
   ユニットテストはコンポーネント単位でしか見られず、テストを持たない画面は
@@ -45,9 +45,9 @@
 ### レイヤードアーキテクチャ
 
 ```
-RSC / Server Actions
-  → Service Layer (認可 + ビジネスロジック + 監査ログ)
-    → Drizzle ORM (型安全クエリ、org_id 自動付与)
+RSC / Server Actions / Route Handlers
+  → Service Layer (認可 + org_id の絞り込み + ビジネスロジック + 監査ログ)
+    → Drizzle ORM (型安全クエリ。org_id は自動では付かない)
       → Supabase Postgres
 ```
 
@@ -104,10 +104,10 @@ Service Layer が経路上に無い。ポリシーが唯一の実行地点なの
 ```
 src/
 ├── app/                    # Next.js App Router（ページ・レイアウト）
-│   ├── (auth)/             # 認証グループ（ログイン・サインアップ・招待承認）
+│   ├── (auth)/             # 認証グループ（ログイン・サインアップ・招待承認・パスワード再設定）
 │   ├── (dashboard)/        # 認証済みグループ（アプリ本体）
 │   ├── api/                # Route Handlers（AI チャット / 死活確認 `/api/health`）
-│   ├── auth/               # Supabase Auth コールバック
+│   ├── auth/               # Supabase Auth コールバック / サインアウト
 │   └── layout.tsx          # ルートレイアウト（Provider群）
 ├── components/
 │   ├── ui/                 # shadcn/ui コンポーネント（自動生成、手動編集しない）
@@ -147,7 +147,7 @@ supabase/
 ├── seed.sql                # デモデータ（db reset で自動適用）
 └── migrations/             # SQLマイグレーション
 .claude/
-├── settings.json           # フック定義・権限（コミットする）
+├── settings.json           # フック定義（コミットする）
 ├── hooks/                  # テスト・設計書の更新を促す/強制するフック
 └── skills/                 # スラッシュコマンド（`/ship` `/audit`）
 ```
@@ -158,9 +158,9 @@ supabase/
 
 - 変更は必ず `supabase/migrations/` のマイグレーションファイル経由。Supabase ダッシュボードでの直接変更は禁止
 - 新規テーブルには `org_id uuid not null` を持たせ、RLSを有効化し、ポリシーを定義する。RLS未設定のテーブルをマージしてはならない
+  - 例外: `organizations` はテーブル自体がテナントの定義なので `org_id` を持たない（RLS は必要）
 - **新規テーブルに `anon` / `authenticated` への GRANT を書かない**。
   Data API は閉じてある（ADR 0011）。GRANT を足すと認可を迂回する経路が開く
-  - 例外: テナントインフラテーブル（`organizations`, `memberships`, `invitations`）は org_id を外部キーとして持つか、テーブル自体がテナントの定義であるため、このルールの対象外
 - Drizzle スキーマ定義を `src/db/schema/` に配置し、マイグレーションと同期を保つ
 
 ### 命名規則
@@ -196,7 +196,7 @@ supabase/
 - 空状態（アイコン + 説明 + CTA）は全画面で設計する
 - **ロールで出し分けるボタンは `roleAtLeast()`（`@/lib/roles`）を使う**。
   ロール階層の定義はここ1箇所。サーバーの `hasMinRole()` も同じものを引く。
-  出し分けの網羅は `tests/e2e/role-gated-buttons.spec.ts` が横断で検査する
+  主なボタンの出し分けは `tests/e2e/role-gated-buttons.spec.ts` が owner / member / viewer で検査する
 - アイコンのみのボタン・リンクには `aria-label` を付ける。一覧の行内なら対象名を
   含める（`${m.email} を削除`）。`tests/e2e/accessible-names.spec.ts` が横断で検査する
 - プレースホルダーページ（実データ取得未実装）には loading/error は不要。実データ取得の実装時に追加する
@@ -229,18 +229,18 @@ supabase/
 
 テストは3つの project に分かれている。詳細な方針は `docs/testing.md` を参照。
 
-| コマンド                | 対象                                                  | ローカル Supabase |
-| ----------------------- | ----------------------------------------------------- | ----------------- |
-| `pnpm test:unit`        | Service Layer / Server Actions / Zod / ユーティリティ | 不要              |
-| `pnpm test:coverage`    | 上記 + カバレッジ計測（閾値チェック付き）             | 不要              |
-| `pnpm test:integration` | Supabase Auth の認証フロー                            | 必要              |
-| `pnpm test:rls`         | RLS ポリシー・Data API の閉鎖・Storage ポリシー       | 必要              |
-| `pnpm test:e2e`         | 画面操作（Playwright）                                | 必要              |
-| `pnpm test`             | unit + integration + rls                              | 必要              |
+| コマンド                | 対象                                                                   | ローカル Supabase |
+| ----------------------- | ---------------------------------------------------------------------- | ----------------- |
+| `pnpm test:unit`        | Service Layer / Server Actions / Zod / ユーティリティ / コンポーネント | 不要              |
+| `pnpm test:coverage`    | 上記 + カバレッジ計測（閾値チェック付き）                              | 不要              |
+| `pnpm test:integration` | Supabase Auth の認証フロー                                             | 必要              |
+| `pnpm test:rls`         | RLS ポリシー・Data API の閉鎖・Storage ポリシー                        | 必要              |
+| `pnpm test:e2e`         | 画面操作（Playwright）                                                 | 必要              |
+| `pnpm test`             | unit + integration + rls                                               | 必要              |
 
 カバレッジ閾値は `vitest.config.ts` の `coverage.thresholds` で定義しており、
 下回ると CI が落ちる。**達成した水準は下げない**（現状: statements / functions /
-lines 100%、branches 99）。計測対象は `src/services/` `src/lib/` `src/app/**/actions.ts` と、認証の配線
+lines 100%、branches 99%）。計測対象は `src/services/` `src/lib/` `src/app/**/actions.ts` と、認証の配線
 （`src/app/auth/callback/route.ts` / `src/proxy.ts`）。`src/lib/supabase/` の
 クライアント初期化は薄いラッパなので除外しているが、`middleware.ts` だけは
 未認証リダイレクトの判定を持つため計測対象に残している
@@ -296,7 +296,7 @@ unit のみ回し、残りは CI に任せる。
 
 上記の品質チェックに加え、フェーズ完了前に以下を確認する：
 
-- [ ] CLAUDE.md の技術スタック・ディレクトリ構成が実態と一致しているか
+- [ ] このファイル（AGENTS.md）の技術スタック・ディレクトリ構成が実態と一致しているか
 - [ ] 新規 Server Action に Zod バリデーションが実装されているか
 - [ ] データ取得を行う新規ページに `loading.tsx` / `error.tsx` が配置されているか
 - [ ] 新規テーブルに RLS ポリシーが定義されているか

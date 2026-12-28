@@ -4,8 +4,8 @@
 
 ```
 RSC / Server Actions / Route Handlers
-  → Service Layer (認可 + ビジネスロジック + 監査ログ)
-    → Drizzle ORM (型安全クエリ、org_id 自動付与)
+  → Service Layer (認可 + org_id の絞り込み + ビジネスロジック + 監査ログ)
+    → Drizzle ORM (型安全クエリ。org_id は自動では付かない)
       → Supabase Postgres
 ```
 
@@ -24,7 +24,7 @@ RSC / Server Actions / Route Handlers
 
 ### 2. Service Layer（`src/services/`）
 
-各 Service メソッドの構成：
+各 Service メソッドの構成（`createEmployee` を要点だけに縮めた例）：
 
 ```typescript
 export async function createEmployee(ctx: AuthContext, input: CreateEmployeeInput) {
@@ -35,15 +35,20 @@ export async function createEmployee(ctx: AuthContext, input: CreateEmployeeInpu
   // 2. DB操作（org_id は必ず ctx.orgId を使用）
   //    「存在を確かめてから書く」形は一意制約とセットにする。
   //    確認と書き込みの間に別のリクエストが入ると通り抜けるため
-  const [employee] = await db
-    .insert(employees)
-    .values({ ...input, orgId: ctx.orgId })
-    .returning();
+  const created = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(employees)
+      .values({ ...input, orgId: ctx.orgId })
+      .returning({ id: employees.id });
 
-  // 3. 監査ログ。機微フィールドの値は writeAuditLog が伏せる
-  await writeAuditLog(ctx, 'employee.create', 'employee', employee.id, input);
+    // 3. 監査ログ。本体と同じトランザクションで書き、記録だけ欠けるのを防ぐ。
+    //    機微フィールドの値は writeAuditLog が伏せる
+    await writeAuditLog(ctx, 'employee.create', 'employee', row.id, input, tx);
 
-  return ok({ id: employee.id });
+    return row;
+  });
+
+  return ok({ id: created.id });
 }
 ```
 
@@ -55,16 +60,17 @@ Service の引数は「検証済み」を前提にした型で受ける。
 ### 3. Drizzle ORM レイヤー（`src/db/`）
 
 - スキーマ定義はテーブルごとにファイル分割し、`src/db/schema/index.ts` で re-export
-- クエリは Service Layer 内でのみ実行。RSC / Server Action から直接呼ばない
+- クエリは Service Layer 内でのみ実行。RSC / Server Action / Route Handler から直接呼ばない
 
 ### 4. RLS レイヤー（`supabase/migrations/`）
 
 - 全テーブルで有効化
 - ポリシーは `org_id` チェックのみ（シンプル）
 - ロール別の細かな制御は Service Layer に任せる
+- 例外は Storage の `avatars` バケット。Service Layer を通らずに叩けるため、ポリシーがロールも見る
 
 ## 禁止事項
 
-- RSC / Server Action から直接 Drizzle を呼ぶ（Service Layer をスキップ）
+- RSC / Server Action / Route Handler から直接 Drizzle を呼ぶ（Service Layer をスキップ）
 - Supabase JS Client で DB 操作（Auth / Storage 以外で使用）
 - Service Layer で `ctx.orgId` 以外の org_id を使用（テナント分離違反）

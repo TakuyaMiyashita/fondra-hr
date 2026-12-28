@@ -31,7 +31,7 @@ DB のマスタテーブルにはしない。
 
 `Combobox` ではなく `Autocomplete` を使うのは、Base UI 自身が
 「Combobox does not allow free-form text input」と明記しているため
-（`node_modules/@base-ui/react/docs/react/components/autocomplete.md`）。
+（`node_modules/@base-ui/react/docs/react/components/combobox.md`）。
 
 ## 捨てた案
 

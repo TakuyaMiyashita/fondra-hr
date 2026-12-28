@@ -29,7 +29,7 @@ Supabase プロジェクトも `enable_confirmations = false` のままとする
   `messaging` カテゴリで提供されるのは Resend の1件
 - **Resend のテスト用ドメインは、自分のアカウントのメールアドレス宛にしか
   送れない。** 任意の宛先に送るには独自ドメインの検証が要る
-- アプリは `fondra-hr-staging.vercel.app` にあり、**`vercel.app` の DNS は
+- アプリは Vercel の既定ドメイン（`*.vercel.app`）にあり、**`vercel.app` の DNS は
   管理下にないため検証できない**。独自ドメインの取得が前提になる
 
 得られるもの（実ユーザーの居ない環境で、他人のアドレスでの登録を防ぐ）に対して、

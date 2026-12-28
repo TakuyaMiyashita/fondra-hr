@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
 import { getAuthContext } from '@/lib/auth';
+import { getAvatarUrl } from '@/lib/avatar-url';
 import { getEmployee } from '@/services/employee';
 import { getDepartmentsForOrg } from '@/services/employee';
 
@@ -24,7 +25,17 @@ export default async function EmployeeDetailPage({ params }: Props) {
     notFound();
   }
 
-  const departments = await getDepartmentsForOrg(ctx);
+  const [departments, avatarUrl] = await Promise.all([
+    getDepartmentsForOrg(ctx),
+    getAvatarUrl(result.data.avatarPath),
+  ]);
 
-  return <EmployeeDetailClient employee={result.data} departments={departments} role={ctx.role} />;
+  return (
+    <EmployeeDetailClient
+      employee={result.data}
+      avatarUrl={avatarUrl}
+      departments={departments}
+      role={ctx.role}
+    />
+  );
 }

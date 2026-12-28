@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatRelativeTime } from '@/lib/format-date';
+import { formatDateOnly, formatRelativeTime } from '@/lib/format-date';
 
 const NOW = new Date('2026-12-28T03:00:00.000Z');
 const SECOND = 1000;
@@ -11,6 +11,20 @@ const DAY = 24 * HOUR;
 function ago(ms: number): string {
   return formatRelativeTime(new Date(NOW.getTime() - ms), NOW);
 }
+
+describe('formatDateOnly', () => {
+  it.each([
+    // UTC ではまだ 27 日。toISOString() から切り出すと前日になっていた時間帯。
+    ['2026-12-27T15:00:00.000Z', '2026-12-28'],
+    ['2026-12-27T23:59:59.999Z', '2026-12-28'],
+    ['2026-12-28T14:59:59.999Z', '2026-12-28'],
+    ['2026-12-28T15:00:00.000Z', '2026-12-29'],
+    // 1桁の月日も2桁にそろえる。<input type="date"> はこの形しか受け付けない。
+    ['2027-01-04T15:00:00.000Z', '2027-01-05'],
+  ])('%s を日本時間の %s にする', (iso, expected) => {
+    expect(formatDateOnly(new Date(iso))).toBe(expected);
+  });
+});
 
 describe('formatRelativeTime', () => {
   it.each([

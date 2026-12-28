@@ -27,6 +27,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { formatDateOnly } from '@/lib/format-date';
 import { createOneOnOneSchema, type CreateOneOnOneInput } from '@/lib/validations/one-on-one';
 import type { OneOnOne } from '@/types/one-on-one';
 
@@ -78,7 +79,7 @@ export function OneOnOneFormDialog({
       : {
           employeeId: '',
           interviewerId: '',
-          heldOn: new Date().toISOString().slice(0, 10),
+          heldOn: formatDateOnly(new Date()),
           notes: '',
           moodScore: 0,
         },
@@ -98,7 +99,7 @@ export function OneOnOneFormDialog({
           : {
               employeeId: '',
               interviewerId: '',
-              heldOn: new Date().toISOString().slice(0, 10),
+              heldOn: formatDateOnly(new Date()),
               notes: '',
               moodScore: 0,
             },

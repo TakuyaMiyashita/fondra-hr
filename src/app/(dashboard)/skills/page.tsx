@@ -10,11 +10,13 @@ export const metadata: Metadata = {
   title: 'スキル管理',
 };
 
+const PER_PAGE = 50;
+
 export default async function SkillsPage() {
   const ctx = await getAuthContext();
 
   const [result, categories, departments] = await Promise.all([
-    listSkills(ctx, { page: 1, perPage: 50 }),
+    listSkills(ctx, { page: 1, perPage: PER_PAGE }),
     getCategories(ctx),
     getDepartmentsForOrg(ctx),
   ]);
@@ -23,6 +25,7 @@ export default async function SkillsPage() {
     <SkillPageClient
       initialSkills={result.skills}
       initialTotal={result.total}
+      perPage={PER_PAGE}
       categories={categories}
       departments={departments}
       role={ctx.role}

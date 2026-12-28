@@ -2,8 +2,11 @@
 
 import { Handshake, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
+import { ListPagination } from '@/components/shared/list-pagination';
+import { usePagedList } from '@/hooks/use-paged-list';
+import { ok } from '@/lib/result';
 import { roleAtLeast } from '@/lib/roles';
 import type { Role } from '@/services/auth-context';
 import { Badge } from '@/components/ui/badge';
@@ -40,6 +43,7 @@ interface Props {
   role: Role;
   initialRecords: OneOnOne[];
   initialTotal: number;
+  perPage: number;
   employees: EmployeeOption[];
 }
 
@@ -49,12 +53,22 @@ function MoodBadge({ score }: { score: number }) {
   return <Badge variant={variant}>{score}</Badge>;
 }
 
-export function OneOnOneListClient({ initialRecords, initialTotal, employees, role }: Props) {
+export function OneOnOneListClient({
+  initialRecords,
+  initialTotal,
+  perPage,
+  employees,
+  role,
+}: Props) {
   // 1on1 の作成は member 以上。viewer は閲覧のみ。
   const canCreate = roleAtLeast(role, 'member');
   const router = useRouter();
-  const [records, setRecords] = useState(initialRecords);
-  const [total, setTotal] = useState(initialTotal);
+  const {
+    items: records,
+    total,
+    page,
+    load,
+  } = usePagedList({ items: initialRecords, total: initialTotal }, perPage);
   const [search, setSearch] = useState('');
   const [employeeFilter, setEmployeeFilter] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
@@ -62,36 +76,48 @@ export function OneOnOneListClient({ initialRecords, initialTotal, employees, ro
   const [deleteRecord, setDeleteRecord] = useState<OneOnOne | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(null);
 
-  const reload = useCallback(async (s?: string, empId?: string) => {
-    const result = await fetchOneOnOnes({
-      page: 1,
-      perPage: 20,
-      sort: 'heldOn',
-      order: 'desc',
-      search: s || undefined,
-      employeeId: empId || undefined,
-    });
-    if (result.success) {
-      setRecords(result.data.records);
-      setTotal(result.data.total);
-    }
-  }, []);
+  function loadPage(targetPage: number, filters = { search, employeeId: employeeFilter }) {
+    // 入力の確定待ちで残っている検索は、これから行う取得で置き換わる。
+    if (debounceRef.current) clearTimeout(debounceRef.current);
 
-  useEffect(() => {
+    return load(targetPage, async (p) => {
+      const result = await fetchOneOnOnes({
+        page: p,
+        perPage,
+        sort: 'heldOn',
+        order: 'desc',
+        search: filters.search || undefined,
+        employeeId: filters.employeeId || undefined,
+      });
+      return result.success ? ok({ items: result.data.records, total: result.data.total }) : result;
+    });
+  }
+
+  // 条件を変えたら1ページ目から見せる。
+  function handleSearchChange(value: string) {
+    setSearch(value);
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
-      reload(search, employeeFilter);
+      void loadPage(1, { search: value, employeeId: employeeFilter });
     }, 300);
+  }
+
+  function handleEmployeeChange(value: string) {
+    setEmployeeFilter(value);
+    void loadPage(1, { search, employeeId: value });
+  }
+
+  useEffect(() => {
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [search, employeeFilter, reload]);
+  }, []);
 
   function handleSuccess() {
     setCreateOpen(false);
     setEditRecord(null);
     setDeleteRecord(null);
-    reload(search, employeeFilter);
+    void loadPage(page);
     router.refresh();
   }
 
@@ -116,7 +142,9 @@ export function OneOnOneListClient({ initialRecords, initialTotal, employees, ro
             placeholder="氏名で検索"
             aria-label="氏名で検索"
             value={search}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+              handleSearchChange(e.target.value)
+            }
           />
         </InputGroup>
         {employees.length > 0 && (
@@ -126,7 +154,7 @@ export function OneOnOneListClient({ initialRecords, initialTotal, employees, ro
               ...Object.fromEntries(employees.map((emp) => [emp.id, emp.fullName])),
             }}
             value={employeeFilter || '__all__'}
-            onValueChange={(val) => setEmployeeFilter(!val || val === '__all__' ? '' : val)}
+            onValueChange={(val) => handleEmployeeChange(!val || val === '__all__' ? '' : val)}
           >
             <SelectTrigger className="w-48" aria-label="従業員で絞り込み">
               <SelectValue placeholder="従業員" />
@@ -199,7 +227,7 @@ export function OneOnOneListClient({ initialRecords, initialTotal, employees, ro
               </Card>
             ))}
           </div>
-          <p className="text-muted-foreground text-xs">全 {total} 件</p>
+          <ListPagination page={page} perPage={perPage} total={total} onPageChange={loadPage} />
         </>
       )}
 

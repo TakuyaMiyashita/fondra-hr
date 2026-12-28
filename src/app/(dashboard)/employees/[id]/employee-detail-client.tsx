@@ -30,11 +30,12 @@ const statusConfig = {
 
 interface Props {
   employee: EmployeeDetail;
+  avatarUrl: string | null;
   departments: DepartmentOption[];
   role: Role;
 }
 
-export function EmployeeDetailClient({ employee, departments, role }: Props) {
+export function EmployeeDetailClient({ employee, avatarUrl, departments, role }: Props) {
   const router = useRouter();
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -58,7 +59,7 @@ export function EmployeeDetailClient({ employee, departments, role }: Props) {
           <AvatarUpload
             employeeId={employee.id}
             fullName={employee.fullName}
-            avatarPath={employee.avatarPath}
+            avatarUrl={avatarUrl}
             canUpload={isAdmin}
           />
           <div>

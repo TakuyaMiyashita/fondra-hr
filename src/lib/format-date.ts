@@ -2,6 +2,17 @@
 export const DISPLAY_TIME_ZONE = 'Asia/Tokyo';
 
 /**
+ * 日付だけを `YYYY-MM-DD` にする。`<input type="date">` の値やファイル名に使う。
+ *
+ * `toISOString().slice(0, 10)` は UTC の日付なので、日本時間の 0 時から 9 時までは
+ * 前日になる。
+ */
+export function formatDateOnly(date: Date): string {
+  // sv-SE は日付を ISO 8601 と同じ並びで返すロケール。
+  return date.toLocaleDateString('sv-SE', { timeZone: DISPLAY_TIME_ZONE });
+}
+
+/**
  * 「3分前」のような相対時刻にする。7日以上前は日付を返す。
  *
  * **`now` は必ず呼び出し側から渡す。** ここで `new Date()` を呼ぶと、サーバーの

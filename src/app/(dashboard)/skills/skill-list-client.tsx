@@ -2,8 +2,11 @@
 
 import { MoreHorizontal, Pencil, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
+import { ListPagination } from '@/components/shared/list-pagination';
+import { usePagedList } from '@/hooks/use-paged-list';
+import { ok } from '@/lib/result';
 import { roleAtLeast } from '@/lib/roles';
 import type { Role } from '@/services/auth-context';
 import { Badge } from '@/components/ui/badge';
@@ -41,15 +44,20 @@ interface Props {
   role: Role;
   initialSkills: SkillWithCount[];
   initialTotal: number;
+  perPage: number;
   categories: string[];
 }
 
-export function SkillListClient({ initialSkills, initialTotal, categories, role }: Props) {
+export function SkillListClient({ initialSkills, initialTotal, perPage, categories, role }: Props) {
   // スキルの作成は member 以上（docs/database/authorization-matrix.md）。viewer は閲覧のみ。
   const canCreate = roleAtLeast(role, 'member');
   const router = useRouter();
-  const [skills, setSkills] = useState(initialSkills);
-  const [total, setTotal] = useState(initialTotal);
+  const {
+    items: skills,
+    total,
+    page,
+    load,
+  } = usePagedList({ items: initialSkills, total: initialTotal }, perPage);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
@@ -57,34 +65,46 @@ export function SkillListClient({ initialSkills, initialTotal, categories, role 
   const [deleteSkill, setDeleteSkill] = useState<SkillWithCount | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(null);
 
-  const reload = useCallback(async (s?: string, cat?: string) => {
-    const result = await fetchSkills({
-      page: 1,
-      perPage: 50,
-      search: s || undefined,
-      category: cat || undefined,
-    });
-    if (result.success) {
-      setSkills(result.data.skills);
-      setTotal(result.data.total);
-    }
-  }, []);
+  function loadPage(targetPage: number, filters = { search, category: categoryFilter }) {
+    // 入力の確定待ちで残っている検索は、これから行う取得で置き換わる。
+    if (debounceRef.current) clearTimeout(debounceRef.current);
 
-  useEffect(() => {
+    return load(targetPage, async (p) => {
+      const result = await fetchSkills({
+        page: p,
+        perPage,
+        search: filters.search || undefined,
+        category: filters.category || undefined,
+      });
+      return result.success ? ok({ items: result.data.skills, total: result.data.total }) : result;
+    });
+  }
+
+  // 条件を変えたら1ページ目から見せる。
+  function handleSearchChange(value: string) {
+    setSearch(value);
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
-      reload(search, categoryFilter);
+      void loadPage(1, { search: value, category: categoryFilter });
     }, 300);
+  }
+
+  function handleCategoryChange(value: string) {
+    setCategoryFilter(value);
+    void loadPage(1, { search, category: value });
+  }
+
+  useEffect(() => {
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [search, categoryFilter, reload]);
+  }, []);
 
   function handleSuccess() {
     setCreateOpen(false);
     setEditSkill(null);
     setDeleteSkill(null);
-    reload(search, categoryFilter);
+    void loadPage(page);
     router.refresh();
   }
 
@@ -100,14 +120,16 @@ export function SkillListClient({ initialSkills, initialTotal, categories, role 
               placeholder="スキル名で検索"
               aria-label="スキル名で検索"
               value={search}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                handleSearchChange(e.target.value)
+              }
             />
           </InputGroup>
           {categories.length > 0 && (
             <Select
               items={{ __all__: 'すべて', ...Object.fromEntries(categories.map((c) => [c, c])) }}
               value={categoryFilter || '__all__'}
-              onValueChange={(val) => setCategoryFilter(!val || val === '__all__' ? '' : val)}
+              onValueChange={(val) => handleCategoryChange(!val || val === '__all__' ? '' : val)}
             >
               <SelectTrigger className="w-40" aria-label="カテゴリで絞り込み">
                 <SelectValue placeholder="カテゴリ" />
@@ -200,7 +222,7 @@ export function SkillListClient({ initialSkills, initialTotal, categories, role 
               </TableBody>
             </Table>
           </div>
-          <p className="text-muted-foreground text-xs">全 {total} 件</p>
+          <ListPagination page={page} perPage={perPage} total={total} onPageChange={loadPage} />
         </>
       )}
 

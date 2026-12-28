@@ -58,9 +58,8 @@ const DEPARTMENT_ID = '22222222-2222-4222-8222-222222222222';
 /** create の最小有効入力。status はスキーマ側の default('active') が入る。 */
 const validCreateInput = { employeeCode: 'E001', fullName: '山田太郎' };
 
-/** Storage のモック。upload / getPublicUrl の戻りをテストごとに差し替える。 */
+/** Storage のモック。upload の戻りをテストごとに差し替える。 */
 const storageUpload = vi.fn();
-const storageGetPublicUrl = vi.fn();
 const storageList = vi.fn();
 const storageRemove = vi.fn();
 
@@ -69,9 +68,6 @@ beforeEach(async () => {
   getAuthContext.mockResolvedValue(ctxAdmin);
   (await svc()).assertCanUpdateAvatar.mockResolvedValue(ok(undefined));
   storageUpload.mockResolvedValue({ error: null });
-  storageGetPublicUrl.mockReturnValue({
-    data: { publicUrl: 'https://cdn.example.com/avatars/avatar.png' },
-  });
   // 既定は「1件あって、削除後は空になる」正常系。
   storageList
     .mockResolvedValueOnce({ data: [{ name: 'avatar.png' }], error: null })
@@ -81,7 +77,6 @@ beforeEach(async () => {
     storage: {
       from: vi.fn(() => ({
         upload: storageUpload,
-        getPublicUrl: storageGetPublicUrl,
         list: storageList,
         remove: storageRemove,
       })),
@@ -718,12 +713,13 @@ describe('uploadAvatarAction', () => {
       expect.anything(),
       { upsert: true },
     );
+    // 保存するのは URL ではなくパス。非公開バケットの公開 URL を保存しても表示できない。
     expect(s.updateEmployeeAvatar).toHaveBeenCalledWith(
       ctxAdmin,
       EMPLOYEE_ID,
-      'https://cdn.example.com/avatars/avatar.png',
+      `${ctxAdmin.orgId}/${EMPLOYEE_ID}/avatar.webp`,
     );
-    expect(result).toEqual(ok({ path: 'https://cdn.example.com/avatars/avatar.png' }));
+    expect(result).toEqual(ok(undefined));
     expect(revalidatePath).toHaveBeenCalledWith(`/employees/${EMPLOYEE_ID}`);
   });
 

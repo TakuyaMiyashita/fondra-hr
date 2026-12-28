@@ -15,6 +15,7 @@ interface Props {
   role: Role;
   initialSkills: SkillWithCount[];
   initialTotal: number;
+  perPage: number;
   categories: string[];
   departments: DepartmentOption[];
 }
@@ -22,6 +23,7 @@ interface Props {
 export function SkillPageClient({
   initialSkills,
   initialTotal,
+  perPage,
   categories,
   departments,
   role,
@@ -41,6 +43,7 @@ export function SkillPageClient({
           <SkillListClient
             initialSkills={initialSkills}
             initialTotal={initialTotal}
+            perPage={perPage}
             categories={categories}
             role={role}
           />

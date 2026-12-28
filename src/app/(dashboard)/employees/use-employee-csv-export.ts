@@ -1,6 +1,10 @@
 import { useCallback, useState } from 'react';
+import { toast } from 'sonner';
 
 import { escapeCsv } from '@/lib/csv';
+import { fetchAllPages } from '@/lib/fetch-all-pages';
+import { formatDateOnly } from '@/lib/format-date';
+import { ok } from '@/lib/result';
 
 import { fetchEmployees } from './actions';
 import type { EmployeeStatus } from '@/types/employee';
@@ -10,6 +14,9 @@ interface CsvExportParams {
   status?: EmployeeStatus;
   departmentId?: string;
 }
+
+/** 1回の取得件数。一覧の上限（`perPageField`）に合わせる。 */
+const PER_PAGE = 100;
 
 const BOM = '﻿';
 
@@ -25,17 +32,23 @@ export function useEmployeeCsvExport() {
   const exportCsv = useCallback(async (params: CsvExportParams) => {
     setIsExporting(true);
     try {
-      const result = await fetchEmployees({
-        page: 1,
-        perPage: 100,
-        sort: 'employeeCode',
-        order: 'asc',
-        search: params.search,
-        status: params.status,
-        departmentId: params.departmentId,
+      const result = await fetchAllPages(async (page) => {
+        const res = await fetchEmployees({
+          page,
+          perPage: PER_PAGE,
+          sort: 'employeeCode',
+          order: 'asc',
+          search: params.search,
+          status: params.status,
+          departmentId: params.departmentId,
+        });
+        return res.success ? ok({ items: res.data.employees, total: res.data.total }) : res;
       });
 
-      if (!result.success) return;
+      if (!result.success) {
+        toast.error(result.error);
+        return;
+      }
 
       const headers = [
         '社員番号',
@@ -47,7 +60,7 @@ export function useEmployeeCsvExport() {
         'ステータス',
         '入社日',
       ];
-      const rows = result.data.employees.map((emp) => [
+      const rows = result.data.map((emp) => [
         escapeCsv(emp.employeeCode),
         escapeCsv(emp.fullName),
         escapeCsv(emp.fullNameKana),
@@ -63,9 +76,11 @@ export function useEmployeeCsvExport() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `employees_${new Date().toISOString().slice(0, 10)}.csv`;
+      link.download = `employees_${formatDateOnly(new Date())}.csv`;
       link.click();
       URL.revokeObjectURL(url);
+    } catch {
+      toast.error('CSV を出力できませんでした。時間をおいてやり直してください');
     } finally {
       setIsExporting(false);
     }

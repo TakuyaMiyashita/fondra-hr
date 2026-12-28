@@ -1,10 +1,10 @@
 'use client';
 
-import { ChevronLeft, ChevronRight, FileText } from 'lucide-react';
+import { FileText } from 'lucide-react';
 import { useCallback, useState } from 'react';
 
+import { ListPagination } from '@/components/shared/list-pagination';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import {
   Select,
   SelectContent,
@@ -91,7 +91,6 @@ export function AuditLogListClient({ initialLogs, initialTotal, resourceTypes }:
   const [page, setPage] = useState(1);
   const [resourceTypeFilter, setResourceTypeFilter] = useState('');
   const perPage = 20;
-  const totalPages = Math.ceil(total / perPage);
 
   const reload = useCallback(async (p: number, rt?: string) => {
     const result = await fetchAuditLogs({
@@ -194,34 +193,12 @@ export function AuditLogListClient({ initialLogs, initialTotal, resourceTypes }:
             </Table>
           </div>
 
-          <div className="flex items-center justify-between">
-            <p className="text-muted-foreground text-xs">
-              全 {total} 件中 {(page - 1) * perPage + 1}–{Math.min(page * perPage, total)} 件
-            </p>
-            <div className="flex items-center gap-1">
-              <Button
-                variant="outline"
-                size="icon-sm"
-                disabled={page <= 1}
-                onClick={() => handlePageChange(page - 1)}
-                aria-label="前のページへ"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </Button>
-              <span className="px-2 text-sm">
-                {page} / {totalPages}
-              </span>
-              <Button
-                variant="outline"
-                size="icon-sm"
-                disabled={page >= totalPages}
-                onClick={() => handlePageChange(page + 1)}
-                aria-label="次のページへ"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
+          <ListPagination
+            page={page}
+            perPage={perPage}
+            total={total}
+            onPageChange={handlePageChange}
+          />
         </>
       )}
     </div>

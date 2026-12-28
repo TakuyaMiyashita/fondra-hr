@@ -1,6 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
 
-import { adminInsert, adminSelect, adminStorageList } from './admin-api';
+import { readFileSync } from 'node:fs';
+
+import { adminDelete, adminInsert, adminSelect, adminStorageList } from './admin-api';
+import { FIXTURES_FILE, type Fixtures } from './authorization-fixtures';
 
 test.describe('従業員一覧', () => {
   test('displays employee list page', async ({ page }) => {
@@ -53,6 +56,37 @@ test.describe('従業員一覧', () => {
       await page.waitForTimeout(500);
     }
   });
+});
+
+test('CSV には101人目以降も入る', async ({ page }) => {
+  // 1回に取得できるのは100件まで。1回しか取得しておらず、101人目から
+  // 黙って欠けていたことがある。
+  const { orgId } = JSON.parse(readFileSync(FIXTURES_FILE, 'utf-8')) as Fixtures;
+  const marker = `E2E-CSV-${Date.now()}`;
+
+  try {
+    await adminInsert(
+      'employees',
+      Array.from({ length: 101 }, (_, i) => ({
+        org_id: orgId,
+        employee_code: `${marker}-${String(i + 1).padStart(3, '0')}`,
+        full_name: `${marker} ${i + 1}`,
+      })),
+    );
+
+    await page.goto(`/employees?search=${marker}`);
+    await page.waitForLoadState('networkidle');
+
+    const downloading = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'CSV' }).click();
+    const csv = readFileSync(await (await downloading).path(), 'utf-8');
+
+    // 見出しの1行 + 101人。
+    expect(csv.split('\n')).toHaveLength(102);
+    expect(csv).toContain(`${marker}-101`);
+  } finally {
+    await adminDelete(`employees?employee_code=like.${marker}-*`);
+  }
 });
 
 test.describe('従業員詳細', () => {
@@ -164,6 +198,17 @@ test.describe('従業員の削除と匿名化', () => {
       ),
     });
     await expect.poll(() => adminStorageList('avatars', folder)).toHaveLength(1);
+    await expect(page.getByText('アバターを更新しました')).toBeVisible();
+
+    // **開き直して、保存した画像が読み込めること。** アップロード直後に見えているのは
+    // 手元のファイルなので、それだけでは保存した画像を表示できているか分からない。
+    // 実際、非公開バケットの公開 URL を使っていて、開き直すと表示されなかった。
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    const photo = page.locator('img[alt="アバター持ち三郎"]');
+    await expect
+      .poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0);
 
     await page.getByRole('button', { name: '匿名化', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: '匿名化する' }).click();

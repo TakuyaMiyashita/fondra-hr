@@ -20,6 +20,8 @@ describe('next.config', () => {
     const all = rules.find((r) => r.source === '/:path*');
     expect(all).toBeDefined();
     expect(Object.fromEntries(all!.headers.map((h) => [h.key, h.value]))).toEqual({
+      'Content-Security-Policy':
+        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
       'X-Frame-Options': 'DENY',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'strict-origin-when-cross-origin',

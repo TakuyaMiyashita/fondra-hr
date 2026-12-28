@@ -5,6 +5,7 @@ import type { AuthContext } from '@/services/auth-context';
 import { AuthorizationError } from '@/services/authorize';
 
 import { CTX_BY_ROLE, ctxOtherOrg, rolesAtLeast, rolesBelow } from '../helpers/auth-fixtures';
+import { describeAuditedMutations } from '../helpers/audited-mutations';
 import { type ChainMock, createSequentialSelect } from '../helpers/db-mock';
 
 const adminCtx: AuthContext = { userId: 'user-1', orgId: 'org-1', role: 'admin' };
@@ -1921,3 +1922,60 @@ describe('getDepartmentsForOrg', () => {
     expect(result[0].name).toBe('開発部');
   });
 });
+
+describeAuditedMutations(getDb, [
+  {
+    name: 'createEmployee',
+    selects: [[]],
+    run: async () => {
+      const { createEmployee } = await import('@/services/employee');
+      return createEmployee(adminCtx, {
+        employeeCode: 'EMP001',
+        fullName: '山田太郎',
+        status: 'active',
+      });
+    },
+    write: 'insert employees',
+    action: 'employee.create',
+  },
+  {
+    name: 'updateEmployee',
+    selects: [[{ id: 'emp-1', employeeCode: 'EMP001', position: null }]],
+    run: async () => {
+      const { updateEmployee } = await import('@/services/employee');
+      return updateEmployee(adminCtx, 'emp-1', { position: '課長' });
+    },
+    write: 'update employees',
+    action: 'employee.update',
+  },
+  {
+    name: 'deleteEmployee',
+    selects: [[{ id: 'emp-1', fullName: '山田太郎' }], [{ count: 0 }], [{ count: 0 }]],
+    run: async () => {
+      const { deleteEmployee } = await import('@/services/employee');
+      return deleteEmployee(adminCtx, 'emp-1');
+    },
+    write: 'delete employees',
+    action: 'employee.delete',
+  },
+  {
+    name: 'anonymizeEmployee',
+    selects: [[{ id: 'emp-1', fullName: '山田太郎', avatarPath: null }]],
+    run: async () => {
+      const { anonymizeEmployee } = await import('@/services/employee');
+      return anonymizeEmployee(adminCtx, 'emp-1');
+    },
+    write: 'update employees',
+    action: 'employee.anonymize',
+  },
+  {
+    name: 'updateEmployeeAvatar',
+    selects: [[{ id: 'emp-1' }]],
+    run: async () => {
+      const { updateEmployeeAvatar } = await import('@/services/employee');
+      return updateEmployeeAvatar(adminCtx, 'emp-1', 'org-1/emp-1/avatar.png');
+    },
+    write: 'update employees',
+    action: 'employee.avatar_update',
+  },
+]);

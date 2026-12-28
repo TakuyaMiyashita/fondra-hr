@@ -5,6 +5,7 @@ import type { AuthContext } from '@/services/auth-context';
 import { AuthorizationError } from '@/services/authorize';
 
 import { CTX_BY_ROLE, ctxOtherOrg, rolesAtLeast, rolesBelow } from '../helpers/auth-fixtures';
+import { describeAuditedMutations } from '../helpers/audited-mutations';
 import { type ChainMock, createChainMock, createSequentialSelect } from '../helpers/db-mock';
 
 const adminCtx: AuthContext = { userId: 'user-1', orgId: 'org-1', role: 'admin' };
@@ -17,12 +18,16 @@ let updateChain: ChainMock;
 let deleteChain: ChainMock;
 
 vi.mock('@/db', () => {
-  const mockDb = {
+  const mockDb: Record<string, ReturnType<typeof vi.fn>> = {
     select: vi.fn(),
     insert: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
   };
+  // 変更系は本体と監査ログを同じトランザクションで書く。ここでは同じモックを
+  // そのまま渡し、db.insert などへのアサーションで中身を検証する。
+  // `tx` の渡し忘れは describeAuditedMutations（別モック）が検出する。
+  mockDb.transaction = vi.fn(async (cb: (tx: unknown) => unknown) => cb(mockDb));
   return { db: mockDb };
 });
 
@@ -33,6 +38,7 @@ async function getDb() {
     insert: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
     delete: ReturnType<typeof vi.fn>;
+    transaction: ReturnType<typeof vi.fn>;
   };
 }
 
@@ -1196,3 +1202,56 @@ describe('getEmployeesForOrg', () => {
     await expect(getEmployeesForOrg(viewerCtx)).resolves.toEqual([]);
   });
 });
+
+describeAuditedMutations(getDb, [
+  {
+    name: 'createOneOnOne',
+    selects: [[{ id: 'emp-1' }], [{ id: 'emp-2' }]],
+    run: async () => {
+      const { createOneOnOne } = await import('@/services/one-on-one');
+      return createOneOnOne(adminCtx, {
+        employeeId: 'emp-1',
+        interviewerId: 'emp-2',
+        heldOn: '2026-05-01',
+      });
+    },
+    write: 'insert one_on_ones',
+    action: 'one_on_one.create',
+  },
+  {
+    name: 'updateOneOnOne',
+    selects: [
+      [
+        {
+          id: 'ooo-1',
+          employeeId: 'emp-1',
+          interviewerId: 'emp-2',
+          heldOn: '2026-05-01',
+          notes: null,
+          moodScore: null,
+        },
+      ],
+    ],
+    run: async () => {
+      const { updateOneOnOne } = await import('@/services/one-on-one');
+      return updateOneOnOne(adminCtx, {
+        id: 'ooo-1',
+        employeeId: 'emp-1',
+        interviewerId: 'emp-2',
+        heldOn: '2026-05-08',
+      });
+    },
+    write: 'update one_on_ones',
+    action: 'one_on_one.update',
+  },
+  {
+    name: 'deleteOneOnOne',
+    selects: [[{ id: 'ooo-1' }]],
+    run: async () => {
+      const { deleteOneOnOne } = await import('@/services/one-on-one');
+      return deleteOneOnOne(adminCtx, 'ooo-1');
+    },
+    write: 'delete one_on_ones',
+    action: 'one_on_one.delete',
+  },
+]);

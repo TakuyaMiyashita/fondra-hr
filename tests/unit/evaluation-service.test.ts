@@ -5,6 +5,7 @@ import type { AuthContext } from '@/services/auth-context';
 import { AuthorizationError } from '@/services/authorize';
 
 import { CTX_BY_ROLE, ctxOtherOrg, rolesAtLeast, rolesBelow } from '../helpers/auth-fixtures';
+import { describeAuditedMutations } from '../helpers/audited-mutations';
 
 const ownerCtx: AuthContext = { userId: 'user-1', orgId: 'org-1', role: 'owner' };
 const adminCtx: AuthContext = { userId: 'user-2', orgId: 'org-1', role: 'admin' };
@@ -43,12 +44,16 @@ let updateChain: ReturnType<typeof createChainMock>;
 let deleteChain: ReturnType<typeof createChainMock>;
 
 vi.mock('@/db', () => {
-  const mockDb = {
+  const mockDb: Record<string, ReturnType<typeof vi.fn>> = {
     select: vi.fn(),
     insert: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
   };
+  // 変更系は本体と監査ログを同じトランザクションで書く。ここでは同じモックを
+  // そのまま渡し、db.insert などへのアサーションで中身を検証する。
+  // `tx` の渡し忘れは describeAuditedMutations（別モック）が検出する。
+  mockDb.transaction = vi.fn(async (cb: (tx: unknown) => unknown) => cb(mockDb));
   return { db: mockDb };
 });
 
@@ -59,6 +64,7 @@ async function getDb() {
     insert: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
     delete: ReturnType<typeof vi.fn>;
+    transaction: ReturnType<typeof vi.fn>;
   };
 }
 
@@ -1461,3 +1467,90 @@ describe('deleteEvaluation — 監査ログとテナント分離', () => {
     expect(db.delete).not.toHaveBeenCalled();
   });
 });
+
+describeAuditedMutations(getDb, [
+  {
+    name: 'createCycle',
+    selects: [],
+    run: async () => {
+      const { createCycle } = await import('@/services/evaluation');
+      return createCycle(adminCtx, {
+        name: '2026年上期',
+        periodStart: '2026-04-01',
+        periodEnd: '2026-09-30',
+      });
+    },
+    write: 'insert evaluation_cycles',
+    action: 'evaluation_cycle.create',
+  },
+  {
+    name: 'updateCycle',
+    selects: [
+      [
+        {
+          id: 'cycle-1',
+          name: '2026年上期',
+          periodStart: '2026-04-01',
+          periodEnd: '2026-09-30',
+          status: 'draft',
+        },
+      ],
+    ],
+    run: async () => {
+      const { updateCycle } = await import('@/services/evaluation');
+      return updateCycle(adminCtx, {
+        id: 'cycle-1',
+        name: '2026年上期',
+        periodStart: '2026-04-01',
+        periodEnd: '2026-09-30',
+        status: 'in_progress',
+      });
+    },
+    write: 'update evaluation_cycles',
+    action: 'evaluation_cycle.update',
+  },
+  {
+    name: 'deleteCycle',
+    selects: [[{ id: 'cycle-1', name: '2026年上期' }], [{ count: 0 }]],
+    run: async () => {
+      const { deleteCycle } = await import('@/services/evaluation');
+      return deleteCycle(adminCtx, 'cycle-1');
+    },
+    write: 'delete evaluation_cycles',
+    action: 'evaluation_cycle.delete',
+  },
+  {
+    name: 'createEvaluation',
+    selects: [[{ id: 'cycle-1' }], [{ id: 'emp-1' }], [{ id: 'emp-2' }], []],
+    run: async () => {
+      const { createEvaluation } = await import('@/services/evaluation');
+      return createEvaluation(adminCtx, {
+        cycleId: 'cycle-1',
+        employeeId: 'emp-1',
+        evaluatorId: 'emp-2',
+      });
+    },
+    write: 'insert evaluations',
+    action: 'evaluation.create',
+  },
+  {
+    name: 'updateEvaluation',
+    selects: [[{ id: 'eval-1', evaluatorId: 'emp-2', status: 'draft', comment: null }]],
+    run: async () => {
+      const { updateEvaluation } = await import('@/services/evaluation');
+      return updateEvaluation(adminCtx, { id: 'eval-1', comment: '良い' });
+    },
+    write: 'update evaluations',
+    action: 'evaluation.update',
+  },
+  {
+    name: 'deleteEvaluation',
+    selects: [[{ id: 'eval-1' }]],
+    run: async () => {
+      const { deleteEvaluation } = await import('@/services/evaluation');
+      return deleteEvaluation(adminCtx, 'eval-1');
+    },
+    write: 'delete evaluations',
+    action: 'evaluation.delete',
+  },
+]);

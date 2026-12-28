@@ -204,23 +204,36 @@ export async function createOneOnOne(
     return err('面談者が見つかりません');
   }
 
-  const [created] = await db
-    .insert(oneOnOnes)
-    .values({
-      orgId: ctx.orgId,
-      employeeId: input.employeeId,
-      interviewerId: input.interviewerId,
-      heldOn: input.heldOn,
-      notes: input.notes || null,
-      // 0 は UI の「未評価」センチネル。DB の CHECK 制約は 1〜5 なので null に落とす。
-      moodScore: input.moodScore || null,
-    })
-    .returning({ id: oneOnOnes.id });
+  // 本体と監査ログは同じトランザクションで書く（update / delete も同じ）。
+  // 監査ログの INSERT だけが落ちると「記録の無い変更」が残るため（F-08）。
+  const created = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(oneOnOnes)
+      .values({
+        orgId: ctx.orgId,
+        employeeId: input.employeeId,
+        interviewerId: input.interviewerId,
+        heldOn: input.heldOn,
+        notes: input.notes || null,
+        // 0 は UI の「未評価」センチネル。DB の CHECK 制約は 1〜5 なので null に落とす。
+        moodScore: input.moodScore || null,
+      })
+      .returning({ id: oneOnOnes.id });
 
-  await writeAuditLog(ctx, 'one_on_one.create', 'one_on_one', created.id, {
-    employeeId: input.employeeId,
-    interviewerId: input.interviewerId,
-    heldOn: input.heldOn,
+    await writeAuditLog(
+      ctx,
+      'one_on_one.create',
+      'one_on_one',
+      row.id,
+      {
+        employeeId: input.employeeId,
+        interviewerId: input.interviewerId,
+        heldOn: input.heldOn,
+      },
+      tx,
+    );
+
+    return row;
   });
 
   return ok({ id: created.id });
@@ -280,12 +293,14 @@ export async function updateOneOnOne(
     return ok(undefined);
   }
 
-  await db
-    .update(oneOnOnes)
-    .set(updateData)
-    .where(and(eq(oneOnOnes.id, input.id), eq(oneOnOnes.orgId, ctx.orgId)));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(oneOnOnes)
+      .set(updateData)
+      .where(and(eq(oneOnOnes.id, input.id), eq(oneOnOnes.orgId, ctx.orgId)));
 
-  await writeAuditLog(ctx, 'one_on_one.update', 'one_on_one', input.id, changes);
+    await writeAuditLog(ctx, 'one_on_one.update', 'one_on_one', input.id, changes, tx);
+  });
 
   return ok(undefined);
 }
@@ -307,9 +322,11 @@ export async function deleteOneOnOne(ctx: AuthContext, id: string): Promise<Resu
     return err('1on1記録が見つかりません');
   }
 
-  await db.delete(oneOnOnes).where(and(eq(oneOnOnes.id, id), eq(oneOnOnes.orgId, ctx.orgId)));
+  await db.transaction(async (tx) => {
+    await tx.delete(oneOnOnes).where(and(eq(oneOnOnes.id, id), eq(oneOnOnes.orgId, ctx.orgId)));
 
-  await writeAuditLog(ctx, 'one_on_one.delete', 'one_on_one', id);
+    await writeAuditLog(ctx, 'one_on_one.delete', 'one_on_one', id, undefined, tx);
+  });
 
   return ok(undefined);
 }

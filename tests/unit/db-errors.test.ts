@@ -1,5 +1,8 @@
+import { drizzle } from 'drizzle-orm/postgres-js';
+import type { Sql } from 'postgres';
 import { describe, expect, it } from 'vitest';
 
+import { skills } from '@/db/schema/skills';
 import { isUniqueViolation } from '@/services/db-errors';
 
 /**
@@ -15,6 +18,48 @@ const realUniqueViolation = Object.assign(new Error('duplicate key value'), {
   schema_name: 'public',
   table_name: 'employees',
   constraint_name: 'employees_org_id_employee_code_key',
+});
+
+/** 必ず `error` で失敗する接続。Drizzle は本物を使う。 */
+function failingDb(error: unknown) {
+  const query = () => Object.assign(Promise.reject(error), { values: () => Promise.reject(error) });
+  const client = {
+    options: { parsers: {}, serializers: {} },
+    unsafe: () => {
+      const q = query();
+      q.catch(() => {});
+      return q;
+    },
+  };
+  return drizzle(client as unknown as Sql);
+}
+
+describe('Drizzle を通したエラー', () => {
+  // Service が受け取るのは postgres.js のエラーそのものではなく、Drizzle が包んだもの。
+  // 素のエラーだけで確かめていて、本番では一度も検出できていなかった。
+  const insertSkill = (error: unknown) =>
+    failingDb(error)
+      .insert(skills)
+      .values({ orgId: 'org-1', name: 'TypeScript' })
+      .returning({ id: skills.id })
+      .then(
+        () => null,
+        (e: unknown) => e,
+      );
+
+  it('一意制約違反を検出する', async () => {
+    const e = await insertSkill(realUniqueViolation);
+
+    expect(e).not.toBe(realUniqueViolation);
+    expect(isUniqueViolation(e)).toBe(true);
+    expect(isUniqueViolation(e, 'evaluations_unique_per_pair')).toBe(false);
+  });
+
+  it('ほかの DB エラーは一意制約違反として扱わない', async () => {
+    const e = await insertSkill(Object.assign(new Error('fk'), { code: '23503' }));
+
+    expect(isUniqueViolation(e)).toBe(false);
+  });
 });
 
 describe('isUniqueViolation', () => {

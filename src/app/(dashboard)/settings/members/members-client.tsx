@@ -34,6 +34,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { DISPLAY_TIME_ZONE } from '@/lib/format-date';
 import type { Role } from '@/services/auth-context';
 import type { OrgMember, PendingInvitation } from '@/types/settings';
 
@@ -246,7 +247,9 @@ export function MembersClient({ members, invitations, role, currentUserId }: Pro
                         <Badge variant={ROLE_VARIANT[inv.role]}>{ROLE_LABELS[inv.role]}</Badge>
                       </TableCell>
                       <TableCell className="text-muted-foreground text-sm">
-                        {new Date(inv.expiresAt).toLocaleDateString('ja-JP')}
+                        {new Date(inv.expiresAt).toLocaleDateString('ja-JP', {
+                          timeZone: DISPLAY_TIME_ZONE,
+                        })}
                       </TableCell>
                       <TableCell>
                         <Button

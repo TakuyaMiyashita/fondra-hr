@@ -29,6 +29,8 @@ export default async function DashboardPage() {
 
   return (
     <DashboardClient
+      // 相対時刻の基準。ブラウザ側で現在時刻を取るとハイドレーションがずれる。
+      now={new Date()}
       stats={stats}
       recentActivity={recentActivity}
       departmentHeadcounts={departmentHeadcounts}

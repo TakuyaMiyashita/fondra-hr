@@ -5,6 +5,7 @@ import type { AuthContext } from '@/services/auth-context';
 import { AuthorizationError } from '@/services/authorize';
 
 import { CTX_BY_ROLE, ctxOtherOrg, rolesAtLeast, rolesBelow } from '../helpers/auth-fixtures';
+import { describeAuditedMutations } from '../helpers/audited-mutations';
 import { type ChainMock, createSequentialSelect } from '../helpers/db-mock';
 
 const ownerCtx: AuthContext = { userId: 'user-1', orgId: 'org-1', role: 'owner' };
@@ -37,12 +38,16 @@ let updateChain: ReturnType<typeof createChainMock>;
 let deleteChain: ReturnType<typeof createChainMock>;
 
 vi.mock('@/db', () => {
-  const mockDb = {
+  const mockDb: Record<string, ReturnType<typeof vi.fn>> = {
     select: vi.fn(),
     insert: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
   };
+  // 変更系は本体と監査ログを同じトランザクションで書く。ここでは同じモックを
+  // そのまま渡し、db.insert などへのアサーションで中身を検証する。
+  // `tx` の渡し忘れは describeAuditedMutations（別モック）が検出する。
+  mockDb.transaction = vi.fn(async (cb: (tx: unknown) => unknown) => cb(mockDb));
   return { db: mockDb };
 });
 
@@ -53,6 +58,7 @@ async function getDb() {
     insert: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
     delete: ReturnType<typeof vi.fn>;
+    transaction: ReturnType<typeof vi.fn>;
   };
 }
 
@@ -895,3 +901,56 @@ describe('revokeInvitation — 監査ログとテナント分離', () => {
     await expect(revokeInvitation(CTX_BY_ROLE[role], 'inv-1')).rejects.toThrow(AuthorizationError);
   });
 });
+
+describeAuditedMutations(getDb, [
+  {
+    name: 'updateOrg',
+    selects: [[{ name: '旧社名' }]],
+    run: async () => {
+      const { updateOrg } = await import('@/services/settings');
+      return updateOrg(adminCtx, { name: '新社名' });
+    },
+    write: 'update organizations',
+    action: 'organization.update',
+  },
+  {
+    name: 'changeRole',
+    selects: [[{ id: 'mem-1', userId: 'user-9', role: 'member' }]],
+    run: async () => {
+      const { changeRole } = await import('@/services/settings');
+      return changeRole(adminCtx, { membershipId: 'mem-1', role: 'viewer' });
+    },
+    write: 'update memberships',
+    action: 'membership.update',
+  },
+  {
+    name: 'removeMember',
+    selects: [[{ id: 'mem-1', userId: 'user-9', role: 'member' }]],
+    run: async () => {
+      const { removeMember } = await import('@/services/settings');
+      return removeMember(adminCtx, 'mem-1');
+    },
+    write: 'delete memberships',
+    action: 'membership.delete',
+  },
+  {
+    name: 'createInvitation',
+    selects: [[], []],
+    run: async () => {
+      const { createInvitation } = await import('@/services/settings');
+      return createInvitation(adminCtx, { email: 'new@example.com', role: 'member' });
+    },
+    write: 'insert invitations',
+    action: 'invitation.create',
+  },
+  {
+    name: 'revokeInvitation',
+    selects: [[{ id: 'inv-1', email: 'new@example.com' }]],
+    run: async () => {
+      const { revokeInvitation } = await import('@/services/settings');
+      return revokeInvitation(adminCtx, 'inv-1');
+    },
+    write: 'delete invitations',
+    action: 'invitation.delete',
+  },
+]);

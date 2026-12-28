@@ -11,6 +11,8 @@
  * 挙動が食い違うのは、利用者から見て理不尽。
  */
 
+import { DrizzleQueryError } from 'drizzle-orm';
+
 /** Postgres の unique_violation。 */
 const UNIQUE_VIOLATION = '23505';
 
@@ -20,11 +22,15 @@ const UNIQUE_VIOLATION = '23505';
  * 制約名を指定できるようにしているのは、1つのテーブルに複数の一意制約が
  * あるとき（将来増えたとき）に、無関係な違反まで同じメッセージで
  * 握り潰さないため。
+ *
+ * Drizzle はクエリの失敗を `DrizzleQueryError` で包み、Postgres のエラーを
+ * `cause` に入れる。外側だけを見ると `code` が無く、違反を見逃す。
  */
 export function isUniqueViolation(e: unknown, constraint?: string): boolean {
-  if (typeof e !== 'object' || e === null) return false;
+  const source = e instanceof DrizzleQueryError ? e.cause : e;
+  if (typeof source !== 'object' || source === null) return false;
 
-  const err = e as { code?: unknown; constraint_name?: unknown };
+  const err = source as { code?: unknown; constraint_name?: unknown };
   if (err.code !== UNIQUE_VIOLATION) return false;
 
   return constraint === undefined || err.constraint_name === constraint;

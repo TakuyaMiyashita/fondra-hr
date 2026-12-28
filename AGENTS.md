@@ -277,6 +277,7 @@ lines 100%、branches 99）。計測対象は `src/services/` `src/lib/` `src/ap
 | security-headers  | `next.config.ts` にセキュリティヘッダーと `poweredByHeader: false` があるか     |
 | server-only       | `admin.ts` / `db/index.ts` に `import 'server-only'` があるか                   |
 | public-env        | `src` で参照する `NEXT_PUBLIC_*` が許可リスト内か（秘密の露出防止）             |
+| audit-log-tx      | `writeAuditLog()` に `tx` を渡し、本体と同じトランザクションで書いているか      |
 
 **落ちたら検査ではなく実装を直す。** 検査を消して通すのは本末転倒。
 

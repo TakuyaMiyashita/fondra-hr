@@ -138,20 +138,29 @@ export async function createCycle(
 ): Promise<Result<{ id: string }>> {
   authorize(ctx, 'create', 'evaluation_cycle', (c) => hasMinRole(c, 'admin'));
 
-  const [created] = await db
-    .insert(evaluationCycles)
-    .values({
-      orgId: ctx.orgId,
-      name: input.name,
-      periodStart: input.periodStart,
-      periodEnd: input.periodEnd,
-    })
-    .returning({ id: evaluationCycles.id });
+  // 本体と監査ログは同じトランザクションで書く（以降の変更系も同じ）。
+  // 監査ログの INSERT だけが落ちると「記録の無い変更」が残るため（F-08）。
+  const created = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(evaluationCycles)
+      .values({
+        orgId: ctx.orgId,
+        name: input.name,
+        periodStart: input.periodStart,
+        periodEnd: input.periodEnd,
+      })
+      .returning({ id: evaluationCycles.id });
 
-  await writeAuditLog(ctx, 'evaluation_cycle.create', 'evaluation_cycle', created.id, {
-    name: input.name,
-    periodStart: input.periodStart,
-    periodEnd: input.periodEnd,
+    await writeAuditLog(
+      ctx,
+      'evaluation_cycle.create',
+      'evaluation_cycle',
+      row.id,
+      { name: input.name, periodStart: input.periodStart, periodEnd: input.periodEnd },
+      tx,
+    );
+
+    return row;
   });
 
   return ok({ id: created.id });
@@ -191,18 +200,20 @@ export async function updateCycle(
     return ok(undefined);
   }
 
-  await db
-    .update(evaluationCycles)
-    .set({
-      name: input.name,
-      periodStart: input.periodStart,
-      periodEnd: input.periodEnd,
-      status: input.status,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(evaluationCycles.id, input.id), eq(evaluationCycles.orgId, ctx.orgId)));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(evaluationCycles)
+      .set({
+        name: input.name,
+        periodStart: input.periodStart,
+        periodEnd: input.periodEnd,
+        status: input.status,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(evaluationCycles.id, input.id), eq(evaluationCycles.orgId, ctx.orgId)));
 
-  await writeAuditLog(ctx, 'evaluation_cycle.update', 'evaluation_cycle', input.id, changes);
+    await writeAuditLog(ctx, 'evaluation_cycle.update', 'evaluation_cycle', input.id, changes, tx);
+  });
 
   return ok(undefined);
 }
@@ -229,12 +240,19 @@ export async function deleteCycle(ctx: AuthContext, id: string): Promise<Result<
     return err(`この評価サイクルには ${evalCount.count} 件の評価が紐づいているため削除できません`);
   }
 
-  await db
-    .delete(evaluationCycles)
-    .where(and(eq(evaluationCycles.id, id), eq(evaluationCycles.orgId, ctx.orgId)));
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(evaluationCycles)
+      .where(and(eq(evaluationCycles.id, id), eq(evaluationCycles.orgId, ctx.orgId)));
 
-  await writeAuditLog(ctx, 'evaluation_cycle.delete', 'evaluation_cycle', id, {
-    name: target.name,
+    await writeAuditLog(
+      ctx,
+      'evaluation_cycle.delete',
+      'evaluation_cycle',
+      id,
+      { name: target.name },
+      tx,
+    );
   });
 
   return ok(undefined);
@@ -304,29 +322,42 @@ export async function createEvaluation(
 
   // 事前チェックだけでは同時実行を防げない。20260823000002 で入れた
   // evaluations_unique_per_pair が最後の砦になる。
+  // 違反はトランザクションの外で拾う。中で err() に変えても、postgres.js が
+  // 巻き戻したうえで元の例外を投げ直すため、戻り値にならない。
   let created: { id: string };
   try {
-    [created] = await db
-      .insert(evaluations)
-      .values({
-        orgId: ctx.orgId,
-        cycleId: input.cycleId,
-        employeeId: input.employeeId,
-        evaluatorId: input.evaluatorId,
-      })
-      .returning({ id: evaluations.id });
+    created = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(evaluations)
+        .values({
+          orgId: ctx.orgId,
+          cycleId: input.cycleId,
+          employeeId: input.employeeId,
+          evaluatorId: input.evaluatorId,
+        })
+        .returning({ id: evaluations.id });
+
+      await writeAuditLog(
+        ctx,
+        'evaluation.create',
+        'evaluation',
+        row.id,
+        {
+          cycleId: input.cycleId,
+          employeeId: input.employeeId,
+          evaluatorId: input.evaluatorId,
+        },
+        tx,
+      );
+
+      return row;
+    });
   } catch (e) {
     if (isUniqueViolation(e)) {
       return err(DUPLICATE_EVALUATION);
     }
     throw e;
   }
-
-  await writeAuditLog(ctx, 'evaluation.create', 'evaluation', created.id, {
-    cycleId: input.cycleId,
-    employeeId: input.employeeId,
-    evaluatorId: input.evaluatorId,
-  });
 
   return ok({ id: created.id });
 }
@@ -391,12 +422,14 @@ export async function updateEvaluation(
     return ok(undefined);
   }
 
-  await db
-    .update(evaluations)
-    .set(updateData)
-    .where(and(eq(evaluations.id, input.id), eq(evaluations.orgId, ctx.orgId)));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(evaluations)
+      .set(updateData)
+      .where(and(eq(evaluations.id, input.id), eq(evaluations.orgId, ctx.orgId)));
 
-  await writeAuditLog(ctx, 'evaluation.update', 'evaluation', input.id, changes);
+    await writeAuditLog(ctx, 'evaluation.update', 'evaluation', input.id, changes, tx);
+  });
 
   return ok(undefined);
 }
@@ -414,9 +447,13 @@ export async function deleteEvaluation(ctx: AuthContext, id: string): Promise<Re
     return err('評価が見つかりません');
   }
 
-  await db.delete(evaluations).where(and(eq(evaluations.id, id), eq(evaluations.orgId, ctx.orgId)));
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(evaluations)
+      .where(and(eq(evaluations.id, id), eq(evaluations.orgId, ctx.orgId)));
 
-  await writeAuditLog(ctx, 'evaluation.delete', 'evaluation', id);
+    await writeAuditLog(ctx, 'evaluation.delete', 'evaluation', id, undefined, tx);
+  });
 
   return ok(undefined);
 }

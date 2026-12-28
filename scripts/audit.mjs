@@ -345,6 +345,72 @@ for (const file of walk(join(ROOT, 'src'), (p) => /\.(?:[cm]?[jt]sx?)$/.test(p))
 }
 
 // ---------------------------------------------------------------------------
+// 13. 監査ログを本体と同じトランザクションで書いているか
+//
+// docs/api/service-layer.md「監査ログも同じトランザクションで書く」の機械化。
+// writeAuditLog() / writeAuditLogAs() の最後の引数（書き込み先）は省略でき、
+// 省略するとグローバルの db に書く。型もテストも通ったまま、監査ログの INSERT
+// だけが落ちたときに「記録の無い変更」が残る状態になる。
+//
+// 見るのは「6番目の引数が `tx` か」だけ。本体の書き込みが tx を使っているかは
+// 単体テスト（tests/helpers/audited-mutations.ts）が確かめる。
+// 定義そのものと、受け取った書き込み先を取り次ぐ audit-log.ts は対象外。
+// ---------------------------------------------------------------------------
+const AUDIT_CALL_RE = /\b(writeAuditLog(?:As)?)\s*\(/g;
+const AUDIT_EXECUTOR_INDEX = 5;
+
+/** `start`（開き括弧の直後）から対応する閉じ括弧までを、トップレベルの引数に分ける。 */
+function splitCallArgs(src, start) {
+  const args = [];
+  let depth = 0;
+  let quote = null;
+  let current = '';
+
+  for (let i = start; i < src.length; i += 1) {
+    const ch = src[i];
+
+    if (quote) {
+      if (ch === '\\') {
+        current += ch + src[i + 1];
+        i += 1;
+        continue;
+      }
+      if (ch === quote) quote = null;
+    } else if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+    } else if (depth === 0 && (ch === ',' || ch === ')')) {
+      args.push(current.trim());
+      if (ch === ')') break;
+      current = '';
+      continue;
+    } else if ('([{'.includes(ch)) {
+      depth += 1;
+    } else if (')]}'.includes(ch)) {
+      depth -= 1;
+    }
+
+    current += ch;
+  }
+
+  return args;
+}
+
+for (const file of walk(join(ROOT, 'src/services'), (p) => p.endsWith('.ts'))) {
+  if (rel(file) === 'src/services/audit-log.ts') continue;
+
+  const src = stripJsComments(read(file));
+  for (const m of src.matchAll(AUDIT_CALL_RE)) {
+    const args = splitCallArgs(src, m.index + m[0].length);
+    if (args[AUDIT_EXECUTOR_INDEX] === 'tx') continue;
+    report(
+      'audit-log-tx',
+      rel(file),
+      `${m[1]}(${args[1]}) に tx を渡していない（本体と同じトランザクションで書く）`,
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 出力
 // ---------------------------------------------------------------------------
 if (process.argv.includes('--json')) {

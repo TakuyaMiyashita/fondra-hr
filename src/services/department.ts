@@ -116,18 +116,28 @@ export async function createDepartment(
     }
   }
 
-  const [created] = await db
-    .insert(departments)
-    .values({
-      name: input.name,
-      parentId: input.parentId || null,
-      orgId: ctx.orgId,
-    })
-    .returning({ id: departments.id });
+  // 本体と監査ログは同じトランザクションで書く（update / delete も同じ）。
+  // 監査ログの INSERT だけが落ちると「記録の無い変更」が残るため（F-08）。
+  const created = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(departments)
+      .values({
+        name: input.name,
+        parentId: input.parentId || null,
+        orgId: ctx.orgId,
+      })
+      .returning({ id: departments.id });
 
-  await writeAuditLog(ctx, 'department.create', 'department', created.id, {
-    name: input.name,
-    parentId: input.parentId || null,
+    await writeAuditLog(
+      ctx,
+      'department.create',
+      'department',
+      row.id,
+      { name: input.name, parentId: input.parentId || null },
+      tx,
+    );
+
+    return row;
   });
 
   return ok({ id: created.id });
@@ -195,12 +205,14 @@ export async function updateDepartment(
     return ok(undefined);
   }
 
-  await db
-    .update(departments)
-    .set(updateData)
-    .where(and(eq(departments.id, id), eq(departments.orgId, ctx.orgId)));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(departments)
+      .set(updateData)
+      .where(and(eq(departments.id, id), eq(departments.orgId, ctx.orgId)));
 
-  await writeAuditLog(ctx, 'department.update', 'department', id, changes);
+    await writeAuditLog(ctx, 'department.update', 'department', id, changes, tx);
+  });
 
   return ok(undefined);
 }
@@ -261,9 +273,13 @@ export async function deleteDepartment(ctx: AuthContext, id: string): Promise<Re
     return err('所属する従業員が存在するため削除できません。先に従業員の部署を変更してください');
   }
 
-  await db.delete(departments).where(and(eq(departments.id, id), eq(departments.orgId, ctx.orgId)));
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(departments)
+      .where(and(eq(departments.id, id), eq(departments.orgId, ctx.orgId)));
 
-  await writeAuditLog(ctx, 'department.delete', 'department', id, { name: target.name });
+    await writeAuditLog(ctx, 'department.delete', 'department', id, { name: target.name }, tx);
+  });
 
   return ok(undefined);
 }

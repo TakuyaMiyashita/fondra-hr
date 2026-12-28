@@ -53,13 +53,22 @@ export async function updateOrg(ctx: AuthContext, input: UpdateOrgInput): Promis
     return ok(undefined);
   }
 
-  await db
-    .update(organizations)
-    .set({ name: input.name, updatedAt: new Date() })
-    .where(eq(organizations.id, ctx.orgId));
+  // 本体と監査ログは同じトランザクションで書く（以降の変更系も同じ）。
+  // 監査ログの INSERT だけが落ちると「記録の無い変更」が残るため（F-08）。
+  await db.transaction(async (tx) => {
+    await tx
+      .update(organizations)
+      .set({ name: input.name, updatedAt: new Date() })
+      .where(eq(organizations.id, ctx.orgId));
 
-  await writeAuditLog(ctx, 'organization.update', 'organization', ctx.orgId, {
-    name: { from: current.name, to: input.name },
+    await writeAuditLog(
+      ctx,
+      'organization.update',
+      'organization',
+      ctx.orgId,
+      { name: { from: current.name, to: input.name } },
+      tx,
+    );
   });
 
   return ok(undefined);
@@ -105,15 +114,22 @@ export async function changeRole(ctx: AuthContext, input: ChangeRoleInput): Prom
     return ok(undefined);
   }
 
-  await db
-    .update(memberships)
-    .set({ role: input.role, updatedAt: new Date() })
-    // 直前の SELECT で組織は確認済みだが、最終クエリにも org_id を付ける
-    // （事前チェックがリファクタで外れても越境しないための多層防御）。
-    .where(and(eq(memberships.id, input.membershipId), eq(memberships.orgId, ctx.orgId)));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(memberships)
+      .set({ role: input.role, updatedAt: new Date() })
+      // 直前の SELECT で組織は確認済みだが、最終クエリにも org_id を付ける
+      // （事前チェックがリファクタで外れても越境しないための多層防御）。
+      .where(and(eq(memberships.id, input.membershipId), eq(memberships.orgId, ctx.orgId)));
 
-  await writeAuditLog(ctx, 'membership.update', 'membership', input.membershipId, {
-    role: { from: target.role, to: input.role },
+    await writeAuditLog(
+      ctx,
+      'membership.update',
+      'membership',
+      input.membershipId,
+      { role: { from: target.role, to: input.role } },
+      tx,
+    );
   });
 
   return ok(undefined);
@@ -140,12 +156,19 @@ export async function removeMember(ctx: AuthContext, membershipId: string): Prom
     return err('自分自身を削除することはできません');
   }
 
-  await db
-    .delete(memberships)
-    .where(and(eq(memberships.id, membershipId), eq(memberships.orgId, ctx.orgId)));
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(memberships)
+      .where(and(eq(memberships.id, membershipId), eq(memberships.orgId, ctx.orgId)));
 
-  await writeAuditLog(ctx, 'membership.delete', 'membership', membershipId, {
-    userId: target.userId,
+    await writeAuditLog(
+      ctx,
+      'membership.delete',
+      'membership',
+      membershipId,
+      { userId: target.userId },
+      tx,
+    );
   });
 
   return ok(undefined);
@@ -188,19 +211,27 @@ export async function createInvitation(
   const expiresAt = new Date();
   expiresAt.setDate(expiresAt.getDate() + 7);
 
-  const [created] = await db
-    .insert(invitations)
-    .values({
-      orgId: ctx.orgId,
-      email: input.email,
-      role: input.role,
-      expiresAt,
-    })
-    .returning({ id: invitations.id, token: invitations.token });
+  const created = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(invitations)
+      .values({
+        orgId: ctx.orgId,
+        email: input.email,
+        role: input.role,
+        expiresAt,
+      })
+      .returning({ id: invitations.id, token: invitations.token });
 
-  await writeAuditLog(ctx, 'invitation.create', 'invitation', created.id, {
-    email: input.email,
-    role: input.role,
+    await writeAuditLog(
+      ctx,
+      'invitation.create',
+      'invitation',
+      row.id,
+      { email: input.email, role: input.role },
+      tx,
+    );
+
+    return row;
   });
 
   return ok({ token: created.token });
@@ -252,12 +283,19 @@ export async function revokeInvitation(
     return err('招待が見つかりません');
   }
 
-  await db
-    .delete(invitations)
-    .where(and(eq(invitations.id, invitationId), eq(invitations.orgId, ctx.orgId)));
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(invitations)
+      .where(and(eq(invitations.id, invitationId), eq(invitations.orgId, ctx.orgId)));
 
-  await writeAuditLog(ctx, 'invitation.delete', 'invitation', invitationId, {
-    email: target.email,
+    await writeAuditLog(
+      ctx,
+      'invitation.delete',
+      'invitation',
+      invitationId,
+      { email: target.email },
+      tx,
+    );
   });
 
   return ok(undefined);

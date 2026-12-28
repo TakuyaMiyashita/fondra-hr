@@ -607,12 +607,17 @@ export async function updateEmployeeAvatar(
     return allowed;
   }
 
-  await db
-    .update(employees)
-    .set({ avatarPath, updatedAt: new Date() })
-    .where(and(eq(employees.id, employeeId), eq(employees.orgId, ctx.orgId)));
+  // Storage へのアップロードは呼び出し側（Server Action）で済んでおり、
+  // このトランザクションには入らない。外部サービスの書き込みは DB の
+  // ロールバックで戻せず、通信を待つあいだ接続も握り続けるため、入れてもいけない。
+  await db.transaction(async (tx) => {
+    await tx
+      .update(employees)
+      .set({ avatarPath, updatedAt: new Date() })
+      .where(and(eq(employees.id, employeeId), eq(employees.orgId, ctx.orgId)));
 
-  await writeAuditLog(ctx, 'employee.avatar_update', 'employee', employeeId, { avatarPath });
+    await writeAuditLog(ctx, 'employee.avatar_update', 'employee', employeeId, { avatarPath }, tx);
+  });
 
   return ok(undefined);
 }

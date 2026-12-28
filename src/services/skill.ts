@@ -113,27 +113,40 @@ export async function createSkill(
   }
 
   // 事前チェックと INSERT の間の競合は DB の一意制約でしか止まらない。
+  //
+  // 本体と監査ログは同じトランザクションで書く（以降の変更系も同じ）。
+  // 監査ログの INSERT だけが落ちると「記録の無い変更」が残るため（F-08）。
+  // 一意制約違反はトランザクションの外で拾う。中で err() に変えても、
+  // postgres.js が巻き戻したうえで元の例外を投げ直すため、戻り値にならない。
   let created: { id: string };
   try {
-    [created] = await db
-      .insert(skills)
-      .values({
-        orgId: ctx.orgId,
-        name: input.name,
-        category: input.category || null,
-      })
-      .returning({ id: skills.id });
+    created = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(skills)
+        .values({
+          orgId: ctx.orgId,
+          name: input.name,
+          category: input.category || null,
+        })
+        .returning({ id: skills.id });
+
+      await writeAuditLog(
+        ctx,
+        'skill.create',
+        'skill',
+        row.id,
+        { name: input.name, category: input.category || null },
+        tx,
+      );
+
+      return row;
+    });
   } catch (e) {
     if (isUniqueViolation(e)) {
       return err(DUPLICATE_SKILL_NAME);
     }
     throw e;
   }
-
-  await writeAuditLog(ctx, 'skill.create', 'skill', created.id, {
-    name: input.name,
-    category: input.category || null,
-  });
 
   return ok({ id: created.id });
 }
@@ -181,18 +194,20 @@ export async function updateSkill(
   }
 
   try {
-    await db
-      .update(skills)
-      .set({ name: input.name, category, updatedAt: new Date() })
-      .where(and(eq(skills.id, input.id), eq(skills.orgId, ctx.orgId)));
+    await db.transaction(async (tx) => {
+      await tx
+        .update(skills)
+        .set({ name: input.name, category, updatedAt: new Date() })
+        .where(and(eq(skills.id, input.id), eq(skills.orgId, ctx.orgId)));
+
+      await writeAuditLog(ctx, 'skill.update', 'skill', input.id, changes, tx);
+    });
   } catch (e) {
     if (isUniqueViolation(e)) {
       return err(DUPLICATE_SKILL_NAME);
     }
     throw e;
   }
-
-  await writeAuditLog(ctx, 'skill.update', 'skill', input.id, changes);
 
   return ok(undefined);
 }
@@ -219,9 +234,11 @@ export async function deleteSkill(ctx: AuthContext, id: string): Promise<Result<
     return err(`このスキルは ${assigned.count} 人の従業員に割り当てられているため削除できません`);
   }
 
-  await db.delete(skills).where(and(eq(skills.id, id), eq(skills.orgId, ctx.orgId)));
+  await db.transaction(async (tx) => {
+    await tx.delete(skills).where(and(eq(skills.id, id), eq(skills.orgId, ctx.orgId)));
 
-  await writeAuditLog(ctx, 'skill.delete', 'skill', id, { name: target.name });
+    await writeAuditLog(ctx, 'skill.delete', 'skill', id, { name: target.name }, tx);
+  });
 
   return ok(undefined);
 }
@@ -355,47 +372,56 @@ export async function assignSkill(
   const certifiedAt = input.certifiedAt || null;
 
   if (existing) {
-    await db
-      .update(employeeSkills)
-      .set({
-        level: input.level,
-        certifiedAt,
-        updatedAt: new Date(),
-      })
-      .where(eq(employeeSkills.id, existing.id));
+    await db.transaction(async (tx) => {
+      await tx
+        .update(employeeSkills)
+        .set({
+          level: input.level,
+          certifiedAt,
+          updatedAt: new Date(),
+        })
+        .where(eq(employeeSkills.id, existing.id));
 
-    await writeAuditLog(ctx, 'employee_skill.update', 'employee_skill', existing.id, {
-      employeeId: input.employeeId,
-      skillId: input.skillId,
-      level: input.level,
+      await writeAuditLog(
+        ctx,
+        'employee_skill.update',
+        'employee_skill',
+        existing.id,
+        { employeeId: input.employeeId, skillId: input.skillId, level: input.level },
+        tx,
+      );
     });
   } else {
     // 同じ従業員×スキルを同時に割り当てると unique(employee_id, skill_id) に
-    // ぶつかる。割り当ては冪等でよいので、競合したら「更新された」と見なす。
-    let created: { id: string };
+    // ぶつかる。
     try {
-      [created] = await db
-        .insert(employeeSkills)
-        .values({
-          orgId: ctx.orgId,
-          employeeId: input.employeeId,
-          skillId: input.skillId,
-          level: input.level,
-          certifiedAt,
-        })
-        .returning({ id: employeeSkills.id });
+      await db.transaction(async (tx) => {
+        const [created] = await tx
+          .insert(employeeSkills)
+          .values({
+            orgId: ctx.orgId,
+            employeeId: input.employeeId,
+            skillId: input.skillId,
+            level: input.level,
+            certifiedAt,
+          })
+          .returning({ id: employeeSkills.id });
+
+        await writeAuditLog(
+          ctx,
+          'employee_skill.create',
+          'employee_skill',
+          created.id,
+          { employeeId: input.employeeId, skillId: input.skillId, level: input.level },
+          tx,
+        );
+      });
     } catch (e) {
       if (isUniqueViolation(e)) {
         return err('このスキルは既に割り当てられています。画面を更新してからやり直してください');
       }
       throw e;
     }
-
-    await writeAuditLog(ctx, 'employee_skill.create', 'employee_skill', created.id, {
-      employeeId: input.employeeId,
-      skillId: input.skillId,
-      level: input.level,
-    });
   }
 
   return ok(undefined);
@@ -424,11 +450,17 @@ export async function removeSkillAssignment(
     return err('スキル割り当てが見つかりません');
   }
 
-  await db.delete(employeeSkills).where(eq(employeeSkills.id, existing.id));
+  await db.transaction(async (tx) => {
+    await tx.delete(employeeSkills).where(eq(employeeSkills.id, existing.id));
 
-  await writeAuditLog(ctx, 'employee_skill.delete', 'employee_skill', existing.id, {
-    employeeId,
-    skillId,
+    await writeAuditLog(
+      ctx,
+      'employee_skill.delete',
+      'employee_skill',
+      existing.id,
+      { employeeId, skillId },
+      tx,
+    );
   });
 
   return ok(undefined);

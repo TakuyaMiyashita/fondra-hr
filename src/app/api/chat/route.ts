@@ -1,4 +1,4 @@
-import { anthropic } from '@ai-sdk/anthropic';
+import { anthropic, type AnthropicLanguageModelOptions } from '@ai-sdk/anthropic';
 import {
   streamText,
   type UIMessage,
@@ -16,9 +16,18 @@ import { buildSystemPrompt } from './system-prompt';
 
 /**
  * 1回の応答で生成させるトークン数の上限。費用の上限を置くため。
- * 集計値の説明やアドバイス程度なら十分に収まる長さ。
+ *
+ * **回答だけでなく、モデルが考える分（thinking）もこの枠を使う。**
+ * Haiku 5.5 は指定しなくても考えてから答えるので、回答の長さだけで決めると、
+ * 考えている途中で上限に達して本文が1文字も返らないことがある。
  */
-const MAX_OUTPUT_TOKENS = 2000;
+const MAX_OUTPUT_TOKENS = 4000;
+
+/**
+ * 考える量は最小にする。集計値の説明や一般的なアドバイスが中心で、
+ * 待ち時間と費用のほうが効くため。
+ */
+const ANTHROPIC_OPTIONS = { effort: 'low' } satisfies AnthropicLanguageModelOptions;
 
 /**
  * ユーザー単位のレート制限（1分あたり20リクエスト）。
@@ -111,10 +120,11 @@ export async function POST(req: Request) {
   const modelMessages = await convertToModelMessages(messages);
 
   const result = streamText({
-    model: anthropic('claude-haiku-4-5-20251001'),
+    model: anthropic('claude-haiku-5-5'),
     system: systemPrompt,
     messages: modelMessages,
     maxOutputTokens: MAX_OUTPUT_TOKENS,
+    providerOptions: { anthropic: ANTHROPIC_OPTIONS },
   });
 
   return result.toUIMessageStreamResponse();

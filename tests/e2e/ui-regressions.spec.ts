@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 
 import { readFileSync } from 'node:fs';
 
@@ -11,6 +11,20 @@ import { FIXTURES_FILE, type Fixtures } from './authorization-fixtures';
  */
 
 /**
+ * メニューを開く。**中身が出るまで押し直す。**
+ *
+ * サーバーが返した HTML のボタンは、ハイドレーションが済むまで押しても何も起きない。
+ * CI ではここが間に合わず、1回だけ押すと空振りして落ちることがあった。
+ * 中身が出ているときは押さないので、開いたメニューを閉じてしまうことは無い。
+ */
+async function openMenu(trigger: Locator, content: Locator) {
+  await expect(async () => {
+    if (!(await content.isVisible())) await trigger.click({ timeout: 2_000 });
+    await expect(content).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+}
+
+/**
  * Base UI の `Menu.GroupLabel` は `Menu.Group` の中でしか使えず、
  * 外に置くと開いた瞬間に MenuGroupContext is missing を投げる。
  * ヘッダーの2箇所（ユーザーメニュー・組織スイッチャー）は全画面に出るため、
@@ -19,26 +33,23 @@ import { FIXTURES_FILE, type Fixtures } from './authorization-fixtures';
 test.describe('ドロップダウンが開ける', () => {
   test('従業員一覧の表示列メニュー', async ({ page }) => {
     await page.goto('/employees');
-    await page.getByRole('button', { name: '表示列' }).click();
-
-    await expect(page.getByText('表示/非表示')).toBeVisible();
+    await openMenu(page.getByRole('button', { name: '表示列' }), page.getByText('表示/非表示'));
   });
 
   test('ヘッダーのユーザーメニュー', async ({ page }) => {
     await page.goto('/employees');
-    await page.locator('header').getByRole('button').last().click();
-
-    await expect(page.getByRole('menuitem', { name: 'ログアウト' })).toBeVisible();
+    await openMenu(
+      page.locator('header').getByRole('button').last(),
+      page.getByRole('menuitem', { name: 'ログアウト' }),
+    );
   });
 
   test('組織スイッチャー', async ({ page }) => {
     await page.goto('/employees');
-    await page
-      .getByRole('button', { name: /組織|E2E/ })
-      .first()
-      .click();
-
-    await expect(page.getByText('組織を切り替え')).toBeVisible();
+    await openMenu(
+      page.getByRole('button', { name: /組織|E2E/ }).first(),
+      page.getByText('組織を切り替え'),
+    );
   });
 });
 

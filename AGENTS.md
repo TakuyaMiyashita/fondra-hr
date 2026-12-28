@@ -247,10 +247,12 @@ lines 100%、branches 99）。計測対象は `src/services/` `src/lib/` `src/ap
 （`proxy.ts` はそこへ委譲しているだけ）。
 
 `src/` のプロダクトコードを変更したら、対応するテストも同じ変更に含める。
-`.claude/hooks/` の2つのフックがこれを補助する。
+`.claude/hooks/` の3つのフックが、テストと設計書の追随を補助する。
 
 - **PostToolUse**（`test-reminder.sh`）— `src/` を編集すると、対応するテスト
   ファイルを名指しで提示する。判定のみでテストは実行しない
+- **PostToolUse**（`docs-reminder.sh`）— `src/` を編集すると、対になる設計書を
+  名指しで提示する。こちらも提示だけで、止めはしない
 - **Stop**（`verify-tests.sh`）— ターン終了前に `pnpm test:coverage` を実行し、
   失敗していればブロックする。`src/` と `tests/` に変更が無ければ即終了する
 

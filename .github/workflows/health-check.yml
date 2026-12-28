@@ -27,16 +27,28 @@ jobs:
     timeout-minutes: 10
 
     env:
-      # 既定値はリポジトリ変数 HEALTH_CHECK_URL で上書きできる。
-      # 未設定でも動くよう既定値を直書きしている。この URL は README が
-      # デモ環境として公開しているものであり、秘密情報ではない。
-      HEALTH_URL: ${{ vars.HEALTH_CHECK_URL || 'https://fondra-hr-staging.vercel.app' }}
+      # 確認先はリポジトリ変数 HEALTH_CHECK_URL で渡す。
+      # 公開デモを終了したため既定値は持たない（docs/adr/0021-public-demo-is-retired.md）。
+      HEALTH_URL: ${{ vars.HEALTH_CHECK_URL }}
 
     steps:
       - name: Probe
         id: probe
         run: |
           set -uo pipefail
+
+          # 未設定を黙って成功にしない。手で叩いた人には設定が要ることを伝える。
+          # このファイルを変える PR では、確認先が無いことは失敗ではないので飛ばす。
+          if [ -z "${HEALTH_URL}" ]; then
+            if [ "${GITHUB_EVENT_NAME}" = 'pull_request' ]; then
+              echo '::notice::HEALTH_CHECK_URL が未設定のため、疎通確認を省略した'
+              echo 'skipped=true' >>"${GITHUB_OUTPUT}"
+              exit 0
+            fi
+            echo '::error::リポジトリ変数 HEALTH_CHECK_URL に確認先のオリジンを設定すること'
+            exit 1
+          fi
+
           url="${HEALTH_URL%/}/api/health"
           echo "probing ${url}"
 
@@ -89,7 +101,7 @@ jobs:
 
       # 応答が健全でなければジョブを失敗させる。手で叩いた人がその場で気づく。
       - name: Fail the job when unhealthy
-        if: steps.probe.outputs.healthy != 'true'
+        if: steps.probe.outputs.healthy != 'true' && steps.probe.outputs.skipped != 'true'
         env:
           DETAIL: ${{ steps.probe.outputs.detail }}
         run: |

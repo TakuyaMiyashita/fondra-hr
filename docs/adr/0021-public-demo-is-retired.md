@@ -40,7 +40,10 @@ Supabase 側も無料枠の自動停止で止まっている。
 - `DEMO_READONLY_ORG_ID` と `organizations.is_demo` の仕組みは残す。再公開時に必要になる
 - **再開する前に、デモ用アカウントを消すかパスワードを変えること。**
   現在のパスワードは `seed.sql` と git の履歴に残っている
-- `health-check.yml` は再開するまで失敗する
+- `health-check.yml` から検証環境の URL の既定値を外した。
+  [0013](./0013-health-check-runs-on-github-actions.md) の「既定値を直書きする」は
+  README が URL を公開していることが前提だったので、ここで上書きする。
+  再開するときはリポジトリ変数 `HEALTH_CHECK_URL` を設定する
 
 ## 関連
 

@@ -175,4 +175,4 @@ DB アクセスは Drizzle に一本化し、Supabase JS Client は Auth と Sto
 
 ## ライセンス
 
-MIT
+[MIT](./LICENSE)

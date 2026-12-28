@@ -412,17 +412,15 @@ Actions タブの Health Check → Run workflow からでも同じことがで�
 
 #### 監視先 URL の設定
 
-既定値はワークフローに直書きしてある（検証環境の URL で、秘密情報ではない）。
-**検証環境は停止中なので、再開するまでこの確認は失敗する**
-（[ADR 0021](./adr/0021-public-demo-is-retired.md)）。
+リポジトリの Settings → Secrets and variables → Actions → Variables に
+`HEALTH_CHECK_URL` を追加する（オリジンまで。`/api/health` はワークフローが付ける）。
 
-デプロイ先を変えたときは、リポジトリの
-Settings → Secrets and variables → Actions → Variables に
-`HEALTH_CHECK_URL` を追加すればコミットせずに差し替えられる（オリジンまで。
-`/api/health` はワークフローが付ける）。
+**既定値は無い。** 公開デモを終了したため
+（[ADR 0021](./adr/0021-public-demo-is-retired.md)）、設定するまでこの確認は
+「設定が要る」と表示して失敗する。
 
 ```
-HEALTH_CHECK_URL=https://fondra-hr-staging.vercel.app
+HEALTH_CHECK_URL=https://<デプロイ先>
 ```
 
 #### この確認で分かること

@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { formatRelativeTime } from '@/lib/format-date';
 import type {
   DashboardStats,
   DepartmentHeadcount,
@@ -42,21 +43,6 @@ function formatAction(action: string): string {
 
 function formatResourceType(type: string): string {
   return RESOURCE_TYPE_LABELS[type] ?? type;
-}
-
-function formatRelativeTime(date: Date): string {
-  const now = new Date();
-  const d = new Date(date);
-  const diffMs = now.getTime() - d.getTime();
-  const diffMin = Math.floor(diffMs / 60000);
-  const diffHour = Math.floor(diffMin / 60);
-  const diffDay = Math.floor(diffHour / 24);
-
-  if (diffMin < 1) return 'たった今';
-  if (diffMin < 60) return `${diffMin}分前`;
-  if (diffHour < 24) return `${diffHour}時間前`;
-  if (diffDay < 7) return `${diffDay}日前`;
-  return d.toLocaleDateString('ja-JP');
 }
 
 function ActionBadge({ action }: { action: string }) {
@@ -144,6 +130,7 @@ function ChartSlot({
 }
 
 interface Props {
+  now: Date;
   stats: DashboardStats;
   recentActivity: RecentActivity[];
   departmentHeadcounts: DepartmentHeadcount[];
@@ -152,6 +139,7 @@ interface Props {
 }
 
 export function DashboardClient({
+  now,
   stats,
   recentActivity,
   departmentHeadcounts,
@@ -250,7 +238,7 @@ export function DashboardClient({
                     </div>
                   </div>
                   <span className="text-muted-foreground text-xs whitespace-nowrap">
-                    {formatRelativeTime(activity.createdAt)}
+                    {formatRelativeTime(activity.createdAt, now)}
                   </span>
                 </div>
               ))}

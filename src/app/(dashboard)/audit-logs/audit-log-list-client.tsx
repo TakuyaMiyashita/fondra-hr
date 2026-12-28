@@ -20,6 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { DISPLAY_TIME_ZONE } from '@/lib/format-date';
 import type { AuditLog } from '@/types/audit-log';
 
 import { fetchAuditLogs } from './actions';
@@ -57,6 +58,7 @@ function formatResourceType(type: string): string {
 function formatDate(date: Date): string {
   const d = new Date(date);
   return d.toLocaleString('ja-JP', {
+    timeZone: DISPLAY_TIME_ZONE,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',

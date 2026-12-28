@@ -160,7 +160,11 @@ Vercel で GitHub リポジトリをインポートし、以下の環境変数�
 
 ### DEMO_READONLY_ORG_ID — 公開デモを荒らされないようにする
 
-README は owner を含む4ロールの資格情報を公開している。何もしないと**誰でも
+**公開デモは終了している**（[ADR 0021](./adr/0021-public-demo-is-retired.md)）。以下は再び
+公開する場合の設定。
+
+`seed.sql` には owner を含む4ロールの資格情報が書かれており、リポジトリは公開されている。
+seed を入れた環境を公開すると、何もしなければ**誰でも
 従業員を全削除でき、組織名も書き換えられる**。この変数にデモ組織の UUID を
 設定すると、その組織への create / update / delete を Service Layer が拒否する
 （[ADR 0012](./adr/0012-demo-org-is-read-only.md)）。
@@ -408,8 +412,9 @@ Actions タブの Health Check → Run workflow からでも同じことがで�
 
 #### 監視先 URL の設定
 
-既定値はワークフローに直書きしてある（README が公開しているデモ環境の URL で、
-秘密情報ではない）。**未設定でもそのまま動く。**
+既定値はワークフローに直書きしてある（検証環境の URL で、秘密情報ではない）。
+**検証環境は停止中なので、再開するまでこの確認は失敗する**
+（[ADR 0021](./adr/0021-public-demo-is-retired.md)）。
 
 デプロイ先を変えたときは、リポジトリの
 Settings → Secrets and variables → Actions → Variables に
@@ -508,8 +513,9 @@ PORT=3100 pnpm dev
 
 `supabase/seed.sql` はローカル専用で、`supabase db reset` のときにしか実行されない
 （`supabase db push` が適用するのは `migrations/` のみ）。
-**README がデモ環境のログイン情報として案内している3アカウントは、
-この手順を実行して初めて検証環境に存在する。**
+**README がローカル用に案内している4アカウントは、この手順を実行して
+初めて検証環境に存在する。** パスワードは公開リポジトリに載っているので、
+インターネットから届く環境には入れないこと（[ADR 0021](./adr/0021-public-demo-is-retired.md)）。
 
 ### 手順
 
@@ -530,12 +536,12 @@ psql "$DIRECT_DATABASE_URL" -c \
   "select email from auth.users where email like '%@fondra.example.com' order by email;"
 ```
 
-3件（`hr@` / `manager@` / `owner@`）が返れば成功。
+4件（`hr@` / `manager@` / `owner@` / `viewer@`）が返れば成功。
 アプリ側で `owner@fondra.example.com` / `demo-password123` でログインできることまで見る。
 
 ### 荒れたときの作り直し
 
-デモ環境の認証情報は README で公開しているが、**デモ組織への書き込みは
+デモ用アカウントの認証情報はリポジトリで公開しているが、**デモ組織への書き込みは
 Service Layer が拒否する**（`DEMO_READONLY_ORG_ID`。[ADR 0012](./adr/0012-demo-org-is-read-only.md)）。
 そのため通常の操作でデータが壊れることはない。
 seed をやり直したいときは上の `psql -f` を再実行すればよい。

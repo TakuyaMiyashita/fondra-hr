@@ -10,7 +10,7 @@
 [![CI](https://github.com/TakuyaMiyashita/fondra-hr/actions/workflows/ci.yml/badge.svg)](https://github.com/TakuyaMiyashita/fondra-hr/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](#ライセンス)
 
-**[デモ環境](https://fondra-hr-staging.vercel.app)** ・ [設計ドキュメント](./docs/)
+[設計ドキュメント](./docs/)
 
 </div>
 
@@ -72,31 +72,6 @@ flowchart LR
 
 → [認可マトリクス](./docs/database/authorization-matrix.md) ／ [認証・認可モデル](./docs/architecture/auth-and-authorization.md)
 
-## デモ環境
-
-**<https://fondra-hr-staging.vercel.app>** にデモ組織「株式会社フォンドラ」
-（従業員30名 / 部署12件 / 1on1 108件 / 評価2サイクル）を用意している。
-同じ画面を別のロールで開くと、認可の効き方がそのまま見える。
-
-| メールアドレス               | ロール | 見え方                                                                                  |
-| ---------------------------- | ------ | --------------------------------------------------------------------------------------- |
-| `owner@fondra.example.com`   | owner  | 全データ                                                                                |
-| `hr@fondra.example.com`      | admin  | 全データ（組織削除を除く）                                                              |
-| `manager@fondra.example.com` | member | 生年月日が「—」になり、他人の1on1が一覧から消える                                       |
-| `viewer@fondra.example.com`  | viewer | member と同じ範囲。加えて従業員レコードと未紐付けなので、本人限定のデータが何も見えない |
-
-パスワードは全て `demo-password123`。
-
-**このデモは閲覧専用**にしてある。どのロールでログインしても、デモ組織のデータは
-変更・削除できない。owner の資格情報を公開している以上、そうしないと誰でも
-全削除できてしまうため（[ADR 0012](./docs/adr/0012-demo-org-is-read-only.md)）。
-読み取りは一切制限していないので、ロールごとの見え方の違いはそのまま確認できる。
-
-書き込みまで試すなら、下の「動かす」でローカルに立てると同じデータが入る。
-
-運用しているのはこの検証環境ひとつだけ。実ユーザーがいないので、環境を分ける利点がない。
-本番として運用する場合に何を変えるべきかは[デプロイ手順](./docs/deployment.md)に併記している。
-
 ## 動かす
 
 Node.js 22 / pnpm 11 / Docker が必要。pnpm は `packageManager` で固定している。
@@ -111,12 +86,25 @@ npx supabase db reset   # マイグレーション適用 + デモデータ投入
 pnpm dev
 ```
 
-`db reset` で入るのはデモ環境と同じデータ。日付は実行日からの相対で生成されるため、
+`db reset` でデモ組織「株式会社フォンドラ」（従業員30名 / 部署12件 / 1on1 108件 / 評価2サイクル）が入る。
+同じ画面を別のロールで開くと、認可の効き方がそのまま見える。
+
+| メールアドレス               | ロール | 見え方                                                                                  |
+| ---------------------------- | ------ | --------------------------------------------------------------------------------------- |
+| `owner@fondra.example.com`   | owner  | 全データ                                                                                |
+| `hr@fondra.example.com`      | admin  | 全データ（組織削除を除く）                                                              |
+| `manager@fondra.example.com` | member | 生年月日が「—」になり、他人の1on1が一覧から消える                                       |
+| `viewer@fondra.example.com`  | viewer | member と同じ範囲。加えて従業員レコードと未紐付けなので、本人限定のデータが何も見えない |
+
+パスワードは全て `demo-password123`。**ローカル専用**で、公開のデモ環境は用意していない。
+インターネットに公開する環境には、このデータを投入しないこと。
+
+日付は実行日からの相対で生成されるため、
 いつ reset しても「直近90日の1on1」「進行中の評価サイクル」が成立する。
 
 ### テスト
 
-unit 1558件 / e2e 149件。カバレッジは statements / functions / lines 100%、branches 99% を
+unit 1717件 / e2e 270件。カバレッジは statements / functions / lines 100%、branches 99% を
 閾値として CI で強制している。
 
 ```bash

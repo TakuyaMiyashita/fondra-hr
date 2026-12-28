@@ -43,3 +43,4 @@
 | [0018](./0018-role-authority-is-the-database.md)                  | ロールの権威は JWT の claim ではなく DB                          | 採用 |
 | [0019](./0019-signup-tells-you-the-email-is-taken.md)             | サインアップは「既に登録済み」を伝える（列挙を受け入れる）       | 採用 |
 | [0020](./0020-get-signout-is-accepted.md)                         | GET でのサインアウトを受け入れる（ログアウト CSRF は可用性のみ） | 採用 |
+| [0021](./0021-public-demo-is-retired.md)                          | 公開デモを終了する（0012 の前提を上書き）                        | 採用 |

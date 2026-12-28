@@ -14,17 +14,23 @@ import {
 } from '@/components/ui/select';
 import { QueryErrorState } from '@/components/shared/query-error-state';
 import { Skeleton } from '@/components/ui/skeleton';
+import { roleAtLeast } from '@/lib/roles';
+import type { Role } from '@/services/auth-context';
 import type { DepartmentOption } from '@/types/employee';
 
 import { fetchSkillMatrix } from './actions';
 import { SkillMatrixCell } from './skill-matrix-cell';
 
 interface Props {
+  /** ボタンの出し分けに使う。防御の本体は Service Layer。 */
+  role: Role;
   categories: string[];
   departments: DepartmentOption[];
 }
 
-export function SkillMatrixClient({ categories, departments }: Props) {
+export function SkillMatrixClient({ categories, departments, role }: Props) {
+  // スキルの割り当ては member 以上。viewer は閲覧のみ。
+  const canEdit = roleAtLeast(role, 'member');
   const queryClient = useQueryClient();
   const [departmentId, setDepartmentId] = useState('');
   const [category, setCategory] = useState('');
@@ -245,6 +251,7 @@ export function SkillMatrixClient({ categories, departments }: Props) {
                           employeeId={emp.id}
                           skillId={skill.id}
                           level={cellMap.get(`${emp.id}:${skill.id}`) ?? null}
+                          canEdit={canEdit}
                           onUpdate={handleCellUpdate}
                         />
                       </td>

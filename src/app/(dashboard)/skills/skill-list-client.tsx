@@ -49,8 +49,10 @@ interface Props {
 }
 
 export function SkillListClient({ initialSkills, initialTotal, perPage, categories, role }: Props) {
-  // スキルの作成は member 以上（docs/database/authorization-matrix.md）。viewer は閲覧のみ。
-  const canCreate = roleAtLeast(role, 'member');
+  // スキルの作成・編集は member 以上、削除は admin 以上
+  // （docs/database/authorization-matrix.md）。viewer は閲覧のみ。
+  const canWrite = roleAtLeast(role, 'member');
+  const canDelete = roleAtLeast(role, 'admin');
   const router = useRouter();
   const {
     items: skills,
@@ -145,7 +147,7 @@ export function SkillListClient({ initialSkills, initialTotal, perPage, categori
             </Select>
           )}
         </div>
-        {canCreate && (
+        {canWrite && (
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="mr-1.5 h-4 w-4" />
             スキルを追加
@@ -160,7 +162,7 @@ export function SkillListClient({ initialSkills, initialTotal, perPage, categori
           <p className="text-muted-foreground mt-2 text-sm">
             組織のスキルを定義して、従業員に割り当てましょう。
           </p>
-          {canCreate && (
+          {canWrite && (
             <Button className="mt-6" onClick={() => setCreateOpen(true)}>
               <Plus className="mr-1.5 h-4 w-4" />
               最初のスキルを追加
@@ -176,7 +178,7 @@ export function SkillListClient({ initialSkills, initialTotal, perPage, categori
                   <TableHead>スキル名</TableHead>
                   <TableHead>カテゴリ</TableHead>
                   <TableHead className="text-right">割当人数</TableHead>
-                  <TableHead className="w-12" />
+                  {canWrite && <TableHead className="w-12" />}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -197,26 +199,30 @@ export function SkillListClient({ initialSkills, initialTotal, perPage, categori
                         <span className="text-muted-foreground">0人</span>
                       )}
                     </TableCell>
-                    <TableCell>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger
-                          aria-label={`${skill.name} の操作`}
-                          render={<Button variant="ghost" size="icon-sm" />}
-                        >
-                          <MoreHorizontal className="h-4 w-4" />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem onClick={() => setEditSkill(skill)}>
-                            <Pencil className="mr-2 h-4 w-4" />
-                            編集
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => setDeleteSkill(skill)}>
-                            <Trash2 className="mr-2 h-4 w-4" />
-                            削除
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </TableCell>
+                    {canWrite && (
+                      <TableCell>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            aria-label={`${skill.name} の操作`}
+                            render={<Button variant="ghost" size="icon-sm" />}
+                          >
+                            <MoreHorizontal className="h-4 w-4" />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem onClick={() => setEditSkill(skill)}>
+                              <Pencil className="mr-2 h-4 w-4" />
+                              編集
+                            </DropdownMenuItem>
+                            {canDelete && (
+                              <DropdownMenuItem onClick={() => setDeleteSkill(skill)}>
+                                <Trash2 className="mr-2 h-4 w-4" />
+                                削除
+                              </DropdownMenuItem>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>

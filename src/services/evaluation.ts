@@ -27,6 +27,26 @@ import type {
 /** 事前チェックと一意制約違反の両方で使う。 */
 const DUPLICATE_EVALUATION = 'この組み合わせの評価は既に存在します';
 
+/**
+ * 評価を編集できるか。`updateEvaluation()` が受け付ける範囲と揃える。
+ *
+ * 画面のボタンの出し分けに使う。member の可否は評価者が自分かどうかで決まり、
+ * ロールだけを持つクライアント側では判定できない。
+ */
+function canEditEvaluation(
+  ctx: AuthContext,
+  evaluation: { evaluatorId: string; status: string },
+  ownEmployeeId: string | null,
+): boolean {
+  if (hasMinRole(ctx, 'admin')) return true;
+
+  return (
+    hasMinRole(ctx, 'member') &&
+    evaluation.evaluatorId === ownEmployeeId &&
+    evaluation.status !== 'confirmed'
+  );
+}
+
 export async function listCycles(ctx: AuthContext): Promise<EvaluationCycle[]> {
   authorize(ctx, 'read', 'evaluation_cycle');
 
@@ -123,6 +143,7 @@ export async function getCycle(
       ...row,
       comment: visible ? row.comment : null,
       ratings: visible ? row.ratings : null,
+      canEdit: canEditEvaluation(ctx, row, ownEmployeeId),
     };
   });
 

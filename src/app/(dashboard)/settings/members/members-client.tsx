@@ -1,7 +1,7 @@
 'use client';
 'use no memo';
 
-import { Loader2, Mail, Shield, Trash2, UserPlus } from 'lucide-react';
+import { Link2, Loader2, Mail, Shield, Trash2, UserPlus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { toast } from 'sonner';
@@ -39,6 +39,7 @@ import type { Role } from '@/services/auth-context';
 import type { OrgMember, PendingInvitation } from '@/types/settings';
 
 import { changeRoleAction, removeMemberAction, revokeInvitationAction } from '../actions';
+import { InvitationLinkDialog, type InvitationLink } from './invitation-link-dialog';
 import { InviteDialog } from './invite-dialog';
 
 const ROLE_LABELS: Record<Role, string> = {
@@ -77,6 +78,7 @@ export function MembersClient({ members, invitations, role, currentUserId }: Pro
   const [inviteOpen, setInviteOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<OrgMember | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<PendingInvitation | null>(null);
+  const [linkTarget, setLinkTarget] = useState<InvitationLink | null>(null);
   const [isPending, startTransition] = useTransition();
 
   function handleRoleChange(membershipId: string, newRole: string) {
@@ -251,7 +253,15 @@ export function MembersClient({ members, invitations, role, currentUserId }: Pro
                           timeZone: DISPLAY_TIME_ZONE,
                         })}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setLinkTarget(inv)}
+                          aria-label={`${inv.email} への招待リンクを表示`}
+                        >
+                          <Link2 className="h-4 w-4" />
+                        </Button>
                         <Button
                           variant="ghost"
                           size="icon"
@@ -274,11 +284,14 @@ export function MembersClient({ members, invitations, role, currentUserId }: Pro
       <InviteDialog
         open={inviteOpen}
         onOpenChange={setInviteOpen}
-        onSuccess={() => {
+        onSuccess={(invitation) => {
           setInviteOpen(false);
+          setLinkTarget(invitation);
           router.refresh();
         }}
       />
+
+      <InvitationLinkDialog invitation={linkTarget} onClose={() => setLinkTarget(null)} />
 
       <Dialog open={!!deleteTarget} onOpenChange={(v) => !v && setDeleteTarget(null)}>
         <DialogContent>

@@ -24,10 +24,14 @@ interface Props {
   employeeId: string;
   skillId: string;
   level: number | null;
+  /** false なら値だけを表示する。 */
+  canEdit: boolean;
   onUpdate: () => void;
 }
 
-export function SkillMatrixCell({ employeeId, skillId, level, onUpdate }: Props) {
+const CELL_CLASS = 'flex h-8 w-full items-center justify-center rounded text-xs font-medium';
+
+export function SkillMatrixCell({ employeeId, skillId, level, canEdit, onUpdate }: Props) {
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
 
@@ -55,13 +59,22 @@ export function SkillMatrixCell({ employeeId, skillId, level, onUpdate }: Props)
     });
   }
 
+  if (!canEdit) {
+    return (
+      <div className={cn(CELL_CLASS, level ? LEVEL_STYLES[level] : 'text-muted-foreground/30')}>
+        {level ?? '—'}
+      </div>
+    );
+  }
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
           <button
             className={cn(
-              'flex h-8 w-full items-center justify-center rounded text-xs font-medium transition-colors',
+              CELL_CLASS,
+              'transition-colors',
               level ? LEVEL_STYLES[level] : 'text-muted-foreground/30 hover:bg-muted/50',
             )}
           />

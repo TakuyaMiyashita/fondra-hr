@@ -27,8 +27,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
-  createCycleSchema,
-  type CreateCycleInput,
+  cycleFormSchema,
+  type CycleFormInput,
   type CycleStatus,
 } from '@/lib/validations/evaluation';
 import type { EvaluationCycle } from '@/types/evaluation';
@@ -62,8 +62,8 @@ export function CycleFormDialog({ mode, open, onOpenChange, defaultValues, onSuc
     setValue,
     control,
     formState: { errors },
-  } = useForm<CreateCycleInput & { status?: CycleStatus }>({
-    resolver: zodResolver(createCycleSchema),
+  } = useForm<CycleFormInput>({
+    resolver: zodResolver(cycleFormSchema),
     defaultValues: defaultValues
       ? {
           name: defaultValues.name,
@@ -99,7 +99,7 @@ export function CycleFormDialog({ mode, open, onOpenChange, defaultValues, onSuc
 
   const status = useWatch({ control, name: 'status' });
 
-  function onSubmit(data: CreateCycleInput & { status?: CycleStatus }) {
+  function onSubmit(data: CycleFormInput) {
     startTransition(async () => {
       const result = isEdit
         ? await updateCycleAction({

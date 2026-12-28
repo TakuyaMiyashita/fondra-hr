@@ -32,14 +32,18 @@ const periodOrderIssue = {
   path: ['periodEnd'] as PropertyKey[],
 };
 
+const cycleFields = {
+  name: z
+    .string()
+    .min(1, '評価サイクル名を入力してください')
+    .max(100, '評価サイクル名は100文字以内で入力してください'),
+  periodStart: dateString,
+  periodEnd: dateString,
+};
+
 export const createCycleSchema = z
   .object({
-    name: z
-      .string()
-      .min(1, '評価サイクル名を入力してください')
-      .max(100, '評価サイクル名は100文字以内で入力してください'),
-    periodStart: dateString,
-    periodEnd: dateString,
+    ...cycleFields,
   })
   .refine(periodIsOrdered, periodOrderIssue);
 
@@ -48,17 +52,27 @@ export type CreateCycleInput = z.infer<typeof createCycleSchema>;
 export const updateCycleSchema = z
   .object({
     id: uuidField('評価サイクル'),
-    name: z
-      .string()
-      .min(1, '評価サイクル名を入力してください')
-      .max(100, '評価サイクル名は100文字以内で入力してください'),
-    periodStart: dateString,
-    periodEnd: dateString,
+    ...cycleFields,
     status: cycleStatus,
   })
   .refine(periodIsOrdered, periodOrderIssue);
 
 export type UpdateCycleInput = z.infer<typeof updateCycleSchema>;
+
+/**
+ * 作成と編集で共用する入力フォーム用。ステータスは編集のときだけ入る。
+ *
+ * zod はスキーマに無い項目を黙って落とす。編集フォームを createCycleSchema で
+ * 検証すると、選んだステータスが保存前に消える。
+ */
+export const cycleFormSchema = z
+  .object({
+    ...cycleFields,
+    status: cycleStatus.optional(),
+  })
+  .refine(periodIsOrdered, periodOrderIssue);
+
+export type CycleFormInput = z.infer<typeof cycleFormSchema>;
 
 export const createEvaluationSchema = z.object({
   cycleId: z.string().uuid('評価サイクルを選択してください'),

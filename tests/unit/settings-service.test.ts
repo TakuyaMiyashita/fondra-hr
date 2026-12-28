@@ -777,6 +777,7 @@ describe('listPendingInvitations', () => {
         id: 'inv-1',
         email: 'a@example.com',
         role: 'member',
+        token: 'tok-1',
         expiresAt: new Date(),
         createdAt: new Date(),
       },
@@ -788,6 +789,9 @@ describe('listPendingInvitations', () => {
     const result = await listPendingInvitations(adminCtx);
 
     expect(result).toEqual(rows);
+    // 招待リンクを組み立てるのに要る。モックは指定に関係なく rows を返すので、
+    // 取得する列に入っていることを直接見る。
+    expect(db.select.mock.calls[0][0]).toHaveProperty('token');
 
     const chain = selectCallAt(db, 0);
     const text = sqlText(chain.where.mock.calls[0][0]);

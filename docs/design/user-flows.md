@@ -102,7 +102,8 @@ sequenceDiagram
     SA->>SVC: createInvitation(ctx, input)
     SVC->>DB: INSERT invitations (email, role, token, expires_at)
     SVC->>DB: INSERT audit_logs
-    Note over Admin,Invitee: 招待リンク（/invite/<token>）を届ける。<br/>メール送信もリンクの表示も未実装
+    SVC-->>Admin: token（画面に招待リンクを表示）
+    Note over Admin,Invitee: 招待リンク（/invite/<token>）をコピーして渡す。<br/>メールは送らない
     Invitee->>UI: /invite/[token] にアクセス
     UI->>SVC: getInvitationByToken()
     SVC->>DB: SELECT invitations WHERE token = ?<br/>（未受諾かつ期限内のものだけ）

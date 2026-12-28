@@ -12,6 +12,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { roleAtLeast } from '@/lib/roles';
+import type { Role } from '@/services/auth-context';
 import type { EmployeeOption } from '@/types/employee';
 import type { CycleWithEvaluations, Evaluation } from '@/types/evaluation';
 
@@ -40,13 +42,19 @@ function RatingSummary({ ratings }: { ratings: Record<string, number> | null }) 
 }
 
 interface Props {
+  /** ボタンの出し分けに使う。防御の本体は Service Layer。 */
+  role: Role;
   detail: CycleWithEvaluations;
   employees: EmployeeOption[];
   onBack: () => void;
   onRefresh: () => void;
 }
 
-export function CycleDetailView({ detail, employees, onBack, onRefresh }: Props) {
+export function CycleDetailView({ role, detail, employees, onBack, onRefresh }: Props) {
+  // 評価の追加は member 以上、削除と確定は admin 以上。編集できるかは評価ごとに違うので、
+  // Service Layer が付けた canEdit を見る（docs/database/authorization-matrix.md）。
+  const canCreate = roleAtLeast(role, 'member');
+  const isAdmin = roleAtLeast(role, 'admin');
   const { cycle, evaluations } = detail;
   const [createOpen, setCreateOpen] = useState(false);
   const [editEval, setEditEval] = useState<Evaluation | null>(null);
@@ -87,10 +95,12 @@ export function CycleDetailView({ detail, employees, onBack, onRefresh }: Props)
 
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">評価一覧（{evaluations.length} 件）</h2>
-        <Button size="sm" onClick={() => setCreateOpen(true)}>
-          <Plus className="mr-1.5 h-4 w-4" />
-          評価を追加
-        </Button>
+        {canCreate && (
+          <Button size="sm" onClick={() => setCreateOpen(true)}>
+            <Plus className="mr-1.5 h-4 w-4" />
+            評価を追加
+          </Button>
+        )}
       </div>
 
       {evaluations.length === 0 ? (
@@ -100,10 +110,12 @@ export function CycleDetailView({ detail, employees, onBack, onRefresh }: Props)
           <p className="text-muted-foreground mt-2 text-sm">
             従業員と評価者を追加して評価を開始しましょう。
           </p>
-          <Button className="mt-6" onClick={() => setCreateOpen(true)}>
-            <Plus className="mr-1.5 h-4 w-4" />
-            最初の評価を追加
-          </Button>
+          {canCreate && (
+            <Button className="mt-6" onClick={() => setCreateOpen(true)}>
+              <Plus className="mr-1.5 h-4 w-4" />
+              最初の評価を追加
+            </Button>
+          )}
         </div>
       ) : (
         <div className="space-y-3">
@@ -124,24 +136,28 @@ export function CycleDetailView({ detail, employees, onBack, onRefresh }: Props)
                     <p className="text-muted-foreground line-clamp-2 text-sm">{ev.comment}</p>
                   )}
                 </div>
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    aria-label={`${ev.employeeName} の評価の操作`}
-                    render={<Button variant="ghost" size="icon-sm" />}
-                  >
-                    <MoreHorizontal className="h-4 w-4" />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={() => setEditEval(ev)}>
-                      <Pencil className="mr-2 h-4 w-4" />
-                      評価を入力
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setDeleteEval(ev)}>
-                      <Trash2 className="mr-2 h-4 w-4" />
-                      削除
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                {ev.canEdit && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      aria-label={`${ev.employeeName} の評価の操作`}
+                      render={<Button variant="ghost" size="icon-sm" />}
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onClick={() => setEditEval(ev)}>
+                        <Pencil className="mr-2 h-4 w-4" />
+                        評価を入力
+                      </DropdownMenuItem>
+                      {isAdmin && (
+                        <DropdownMenuItem onClick={() => setDeleteEval(ev)}>
+                          <Trash2 className="mr-2 h-4 w-4" />
+                          削除
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
               </CardContent>
             </Card>
           ))}
@@ -163,6 +179,7 @@ export function CycleDetailView({ detail, employees, onBack, onRefresh }: Props)
             if (!open) setEditEval(null);
           }}
           evaluation={editEval}
+          canConfirm={isAdmin}
           onSuccess={handleSuccess}
         />
       )}

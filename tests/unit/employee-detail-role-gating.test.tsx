@@ -21,7 +21,7 @@ const NON_ADMIN_ROLES: Role[] = ['member', 'viewer'];
 describe('AvatarUpload — ロールによる出し分け', () => {
   it.each(ADMIN_ROLES)('%s には差し替えできるボタンとして描画する', () => {
     render(
-      <AvatarUpload employeeId="emp-1" fullName="山田 太郎" avatarPath={null} canUpload={true} />,
+      <AvatarUpload employeeId="emp-1" fullName="山田 太郎" avatarUrl={null} canUpload={true} />,
     );
 
     expect(screen.getByRole('button')).toBeInTheDocument();
@@ -29,7 +29,7 @@ describe('AvatarUpload — ロールによる出し分け', () => {
 
   it.each(NON_ADMIN_ROLES)('%s にはボタンとして描画しない', () => {
     render(
-      <AvatarUpload employeeId="emp-1" fullName="山田 太郎" avatarPath={null} canUpload={false} />,
+      <AvatarUpload employeeId="emp-1" fullName="山田 太郎" avatarUrl={null} canUpload={false} />,
     );
 
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
@@ -39,7 +39,7 @@ describe('AvatarUpload — ロールによる出し分け', () => {
     // 隠すのは操作であって情報ではない。一覧・詳細に出るものなので
     // 参照まで塞ぐと画面が壊れる。
     render(
-      <AvatarUpload employeeId="emp-1" fullName="山田 太郎" avatarPath={null} canUpload={false} />,
+      <AvatarUpload employeeId="emp-1" fullName="山田 太郎" avatarUrl={null} canUpload={false} />,
     );
 
     // イニシャルは姓名それぞれの1文字目（getInitials）。
@@ -49,7 +49,7 @@ describe('AvatarUpload — ロールによる出し分け', () => {
   it('権限が無いときはファイル入力を置かない', () => {
     // input が残っていると、DOM を直接触れば選択ダイアログを開けてしまう。
     const { container } = render(
-      <AvatarUpload employeeId="emp-1" fullName="山田 太郎" avatarPath={null} canUpload={false} />,
+      <AvatarUpload employeeId="emp-1" fullName="山田 太郎" avatarUrl={null} canUpload={false} />,
     );
 
     expect(container.querySelector('input[type="file"]')).toBeNull();
@@ -57,7 +57,7 @@ describe('AvatarUpload — ロールによる出し分け', () => {
 
   it('権限があるときはファイル入力を置く', () => {
     const { container } = render(
-      <AvatarUpload employeeId="emp-1" fullName="山田 太郎" avatarPath={null} canUpload={true} />,
+      <AvatarUpload employeeId="emp-1" fullName="山田 太郎" avatarUrl={null} canUpload={true} />,
     );
 
     expect(container.querySelector('input[type="file"]')).not.toBeNull();

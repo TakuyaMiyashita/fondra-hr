@@ -54,6 +54,15 @@ export async function adminUpdate<T>(path: string, body: unknown): Promise<T> {
   return json as T;
 }
 
+/** PostgREST の DELETE。`path` に必ず絞り込み条件を含めること。 */
+export async function adminDelete(path: string): Promise<void> {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    method: 'DELETE',
+    headers: adminHeaders(),
+  });
+  if (!res.ok) throw new Error(`Failed to delete ${path}: ${await res.text()}`);
+}
+
 /**
  * Storage のフォルダに残っているファイル名を service_role で数える。
  *

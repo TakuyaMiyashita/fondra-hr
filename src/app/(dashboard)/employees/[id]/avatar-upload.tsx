@@ -10,7 +10,8 @@ import { uploadAvatarAction } from '../actions';
 interface Props {
   employeeId: string;
   fullName: string;
-  avatarPath: string | null;
+  /** 表示用の期限付き URL。画像が無いときは null。 */
+  avatarUrl: string | null;
   /**
    * アバターを差し替えられるか（admin 以上）。
    *
@@ -29,7 +30,7 @@ function getInitials(name: string): string {
   return name.slice(0, 2).toUpperCase();
 }
 
-export function AvatarUpload({ employeeId, fullName, avatarPath, canUpload }: Props) {
+export function AvatarUpload({ employeeId, fullName, avatarUrl, canUpload }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -53,7 +54,6 @@ export function AvatarUpload({ employeeId, fullName, avatarPath, canUpload }: Pr
     startTransition(async () => {
       const result = await uploadAvatarAction(employeeId, formData);
       if (result.success) {
-        setPreview(result.data.path);
         toast.success('アバターを更新しました');
       } else {
         setPreview(null);
@@ -62,7 +62,7 @@ export function AvatarUpload({ employeeId, fullName, avatarPath, canUpload }: Pr
     });
   }
 
-  const displaySrc = preview ?? avatarPath;
+  const displaySrc = preview ?? avatarUrl;
 
   const face = displaySrc ? (
     <Image src={displaySrc} alt={fullName} fill className="object-cover" unoptimized />

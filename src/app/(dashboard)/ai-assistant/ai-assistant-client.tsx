@@ -123,6 +123,12 @@ export function AiAssistantClient() {
             scrollToBottom();
           }
         }
+
+        // 本文が無いまま正常に終わることがある（モデルの安全判定による拒否や、
+        // 出力上限への到達）。そのままだと空の吹き出しだけが残る。
+        if (!accumulated) {
+          throw new Error('回答を作成できませんでした。質問の内容を変えてお試しください');
+        }
       } catch (err) {
         setMessages((prev) => {
           const updated = [...prev];

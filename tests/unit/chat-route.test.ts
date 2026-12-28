@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  *
  *   - ユーザー単位のレート制限（1分あたり20リクエスト）を超えたら 429
  *   - 制限はユーザーごとに独立している
- *   - streamText に出力トークンの上限を渡している
+ *   - streamText に出力トークンの上限と、考える量（effort）を渡している
  *
  * 認証・システムプロンプト・LLM 呼び出しはモックにして、配線だけを見る。
  */
@@ -111,6 +111,18 @@ describe('POST /api/chat — 出力上限', () => {
 
     await POST(request());
 
-    expect(streamText).toHaveBeenCalledWith(expect.objectContaining({ maxOutputTokens: 2000 }));
+    expect(streamText).toHaveBeenCalledWith(expect.objectContaining({ maxOutputTokens: 4000 }));
+  });
+
+  it('考える量を最小にする', async () => {
+    // 指定しないとモデル側の既定（medium）で考え、待ち時間と費用が増える。
+    process.env.ANTHROPIC_API_KEY = 'test-key';
+    const { POST } = await route();
+
+    await POST(request());
+
+    expect(streamText).toHaveBeenCalledWith(
+      expect.objectContaining({ providerOptions: { anthropic: { effort: 'low' } } }),
+    );
   });
 });

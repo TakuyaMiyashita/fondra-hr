@@ -227,7 +227,7 @@ export async function anonymizeEmployeeAction(id: string): Promise<Result<void>>
 export async function uploadAvatarAction(
   rawEmployeeId: string,
   formData: FormData,
-): Promise<Result<{ path: string }>> {
+): Promise<Result<void>> {
   // employeeId もファイルも未検証の入力。UUID でない ID は後段の DB クエリを
   // 例外で落とし、文字列の file は file.name で落ちる。どちらも Result で返す。
   const parsed = uploadAvatarSchema.safeParse({
@@ -263,13 +263,13 @@ export async function uploadAvatarAction(
       return err('アップロードに失敗しました');
     }
 
-    const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(storagePath);
-
-    const result = await updateEmployeeAvatarSvc(ctx, employeeId, urlData.publicUrl);
+    // URL ではなくパスを保存する。表示用の URL は期限付きで、描画のたびに作る
+    // （src/lib/avatar-url.ts）。
+    const result = await updateEmployeeAvatarSvc(ctx, employeeId, storagePath);
     if (!result.success) return result;
 
     revalidatePath(`/employees/${employeeId}`);
-    return ok({ path: urlData.publicUrl });
+    return ok(undefined);
   } catch (e) {
     if (e instanceof AuthorizationError) return err(authorizationMessage(e));
     throw e;

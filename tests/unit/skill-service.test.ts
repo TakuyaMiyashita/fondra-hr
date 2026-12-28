@@ -4,6 +4,7 @@ import type { AuthContext } from '@/services/auth-context';
 import { AuthorizationError } from '@/services/authorize';
 
 import { CTX_BY_ROLE, ctxOtherOrg, rolesAtLeast, rolesBelow } from '../helpers/auth-fixtures';
+import { describeAuditedMutations } from '../helpers/audited-mutations';
 import { type ChainMock, createSequentialSelect } from '../helpers/db-mock';
 
 const adminCtx: AuthContext = { userId: 'user-1', orgId: 'org-1', role: 'admin' };
@@ -42,13 +43,17 @@ let updateChain: ReturnType<typeof createChainMock>;
 let deleteChain: ReturnType<typeof createChainMock>;
 
 vi.mock('@/db', () => {
-  const mockDb = {
+  const mockDb: Record<string, ReturnType<typeof vi.fn>> = {
     select: vi.fn(),
     selectDistinct: vi.fn(),
     insert: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
   };
+  // 変更系は本体と監査ログを同じトランザクションで書く。ここでは同じモックを
+  // そのまま渡し、db.insert などへのアサーションで中身を検証する。
+  // `tx` の渡し忘れは describeAuditedMutations（別モック）が検出する。
+  mockDb.transaction = vi.fn(async (cb: (tx: unknown) => unknown) => cb(mockDb));
   return { db: mockDb };
 });
 
@@ -60,6 +65,7 @@ async function getDb() {
     insert: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
     delete: ReturnType<typeof vi.fn>;
+    transaction: ReturnType<typeof vi.fn>;
   };
 }
 
@@ -1417,3 +1423,66 @@ describe('removeSkillAssignment — テナント分離と監査ログ', () => {
     });
   });
 });
+
+describeAuditedMutations(getDb, [
+  {
+    name: 'createSkill',
+    selects: [[]],
+    run: async () => {
+      const { createSkill } = await import('@/services/skill');
+      return createSkill(adminCtx, { name: 'TypeScript' });
+    },
+    write: 'insert skills',
+    action: 'skill.create',
+  },
+  {
+    name: 'updateSkill',
+    selects: [[{ id: 'skill-1', name: 'TypeScript', category: null }], []],
+    run: async () => {
+      const { updateSkill } = await import('@/services/skill');
+      return updateSkill(adminCtx, { id: 'skill-1', name: 'Rust' });
+    },
+    write: 'update skills',
+    action: 'skill.update',
+  },
+  {
+    name: 'deleteSkill',
+    selects: [[{ id: 'skill-1', name: 'TypeScript' }], [{ count: 0 }]],
+    run: async () => {
+      const { deleteSkill } = await import('@/services/skill');
+      return deleteSkill(adminCtx, 'skill-1');
+    },
+    write: 'delete skills',
+    action: 'skill.delete',
+  },
+  {
+    name: 'assignSkill（新規の割り当て）',
+    selects: [[{ id: 'emp-1' }], [{ id: 'skill-1' }], []],
+    run: async () => {
+      const { assignSkill } = await import('@/services/skill');
+      return assignSkill(adminCtx, { employeeId: 'emp-1', skillId: 'skill-1', level: 3 });
+    },
+    write: 'insert employee_skills',
+    action: 'employee_skill.create',
+  },
+  {
+    name: 'assignSkill（既存の割り当ての更新）',
+    selects: [[{ id: 'emp-1' }], [{ id: 'skill-1' }], [{ id: 'es-1' }]],
+    run: async () => {
+      const { assignSkill } = await import('@/services/skill');
+      return assignSkill(adminCtx, { employeeId: 'emp-1', skillId: 'skill-1', level: 4 });
+    },
+    write: 'update employee_skills',
+    action: 'employee_skill.update',
+  },
+  {
+    name: 'removeSkillAssignment',
+    selects: [[{ id: 'es-1' }]],
+    run: async () => {
+      const { removeSkillAssignment } = await import('@/services/skill');
+      return removeSkillAssignment(adminCtx, 'emp-1', 'skill-1');
+    },
+    write: 'delete employee_skills',
+    action: 'employee_skill.delete',
+  },
+]);

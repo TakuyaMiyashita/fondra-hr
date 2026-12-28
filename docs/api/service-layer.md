@@ -149,10 +149,12 @@ await db.transaction(async (tx) => {
 });
 ```
 
-- 対応済み: `createOrganizationWithOwner`（`organization.create`）・
-  `acceptInvitation`（`invitation.accept`）・従業員の create / update / delete / anonymize
-- 未対応: それ以外の変更系（部署・スキル・1on1・評価・設定）は本体と監査ログが
-  別クエリのまま。新しく書く変更系、触る機会のある変更系から順に寄せる
+- 監査ログを書く変更系は、すべてこの形にする。`tx` の渡し忘れは
+  `pnpm check:conventions` の `audit-log-tx` が検出する
+- コールバックの中で `err(...)` を return しても巻き戻らない（巻き戻すには throw する）。
+  一意制約違反はトランザクションの**外**で拾い、失敗 Result に変換する
+- 外部サービス（Storage・メール送信など）はトランザクションの中で呼ばない。
+  ロールバックで戻せず、通信を待つあいだ DB の接続を握り続ける
 
 認証ブートストラップ（AuthContext が未確定）では `writeAuditLogAs({ orgId, userId }, ...)` で
 actor と組織を明示する。氏名・カナ・メール・社員番号などの個人情報は

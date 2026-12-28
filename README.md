@@ -77,7 +77,7 @@ flowchart LR
 
 ## 動かす
 
-Node.js 22 / pnpm 11 / Docker が必要。pnpm は `packageManager` で固定している。
+Node.js 24 / pnpm 11 / Docker が必要。pnpm は `packageManager` で固定している。
 
 ```bash
 pnpm install
